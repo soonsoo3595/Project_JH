@@ -7,6 +7,7 @@
 #include <string>
 #include <memory>
 #include <mutex>
+#include <cassert>
 
 enum class LogLevel
 {
