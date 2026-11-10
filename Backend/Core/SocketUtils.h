@@ -28,6 +28,7 @@ public:
 	static StatusCode SetReceiveBufferSize(SOCKET socket, int32 size);
 
 	static StatusCode Bind(SOCKET socket, const NetAddress& address);
+	static StatusCode BindAnyAddress(SOCKET socket, uint16 port);
 	static StatusCode Listen(SOCKET socket, int32 backlog = SOMAXCONN);
 
 	static StatusCode GetLocalAddress(SOCKET socket, OUT NetAddress& address);

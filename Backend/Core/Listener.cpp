@@ -143,9 +143,8 @@ void Listener::RegisterAccept(AcceptEvent* acceptEvent)
 	acceptEvent->SetOwner(shared_from_this());
 	acceptEvent->session = session;
 
-	// TODO: 버퍼 클래스 구현 시 Accept 완료까지 유지되는 전용 주소 버퍼를 세 번째 인자로 전달.
 	DWORD bytesReceived = 0;
-	if (false == SocketUtils::AcceptEx(_socket, session->GetSocket(), acceptEvent, 0, sizeof(sockaddr_in) + 16, sizeof(sockaddr_in) + 16, OUT & bytesReceived, static_cast<LPOVERLAPPED>(acceptEvent)))
+	if (false == SocketUtils::AcceptEx(_socket, session->GetSocket(), session->GetRecvBuffer().GetWritePos(), 0, sizeof(sockaddr_in) + 16, sizeof(sockaddr_in) + 16, OUT & bytesReceived, static_cast<LPOVERLAPPED>(acceptEvent)))
 	{
 		const int error = ::WSAGetLastError();
 		if (error != WSA_IO_PENDING)

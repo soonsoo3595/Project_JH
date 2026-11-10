@@ -150,6 +150,21 @@ StatusCode SocketUtils::Bind(SOCKET socket, const NetAddress& address)
 	return StatusCode::SC_SUCCESS;
 }
 
+StatusCode SocketUtils::BindAnyAddress(SOCKET socket, uint16 port)
+{
+	SOCKADDR_IN address;
+	address.sin_family = AF_INET;
+	address.sin_addr.s_addr = ::htonl(INADDR_ANY);
+	address.sin_port = ::htons(port);
+
+	if (SOCKET_ERROR == ::bind(socket, reinterpret_cast<const SOCKADDR*>(&address), sizeof(address)))
+	{
+		return StatusCode::SC_NET_BIND_FAILED;
+	}
+
+	return StatusCode::SC_SUCCESS;
+}
+
 StatusCode SocketUtils::Listen(SOCKET socket, int32 backlog)
 {
 	if (socket == INVALID_SOCKET)
