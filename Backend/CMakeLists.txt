@@ -25,6 +25,10 @@ add_library(jh_backend_core STATIC
     Core/Listener.h
     Core/NetAddress.cpp
     Core/NetAddress.h
+    Core/RecvBuffer.cpp
+    Core/RecvBuffer.h
+    Core/SendBuffer.cpp
+    Core/SendBuffer.h
     Core/Service.cpp
     Core/Service.h
     Core/Session.cpp

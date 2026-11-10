@@ -44,3 +44,4 @@ using IocpCoreRef		= std::shared_ptr<class IocpCore>;
 using SessionRef		= std::shared_ptr<class Session>;
 using ListenerRef		= std::shared_ptr<class Listener>;
 using ServiceRef		= std::shared_ptr<class Service>;
+using SendBufferRef		= std::shared_ptr<class SendBuffer>;
