@@ -1,9 +1,29 @@
 # Project JH 현재 상태
 
-최종 갱신: 2026-11-04 (Asia/Seoul)
+최종 갱신: 2026-11-12 (Asia/Seoul)
 상태 관리: 현재 PM 채팅
 
 ## 현재 단계
+
+2026-11-12 후속 사용자 승인으로 ProcessConnect/ProcessDisconnect를 간소화했다. AddSession/RemoveSession 실패 시 (void)CloseSocket을 호출하고 원래 상태 코드를 반환한다. 중첩 소켓 종료 실패 로그는 제거했으며 소멸자의 최종 종료·실패 로그는 유지한다. ProcessConnect는 확보한 servicePtr를 사용하고 성공 후 RegisterRecv 결과를 직접 반환한다. ProcessDisconnect는 연결·종료 진행 플래그를 갱신한 뒤 서비스 제거 결과를 반환한다. 폐기 대상의 재사용 초기화·복구는 추가하지 않았다. 백엔드 보고 기준 이번 변경의 Debug Core 빌드·diff 검사·로컬 정상 3회 재연결·즉시 실패·완료 실패·Add/Remove 실패 검사가 통과했다. 실제 풀 폐기와 진행 중 Recv/Send 처리는 후속 범위다. PM은 두 함수 구현을 대조했으며 실행 검증은 재수행하지 않았다.
+
+2026-11-12 최신 사용자 승인으로 RegisterDisconnect의 즉시 실패 처리를 간소화했다. 완료 통지가 없는 즉시 실패 시 이벤트 Owner와 진행 플래그만 해제하고 SC_NET_DISCONNECT_FAILED를 반환하며 소켓과 서비스 등록은 유지한다. 실패 세션 폐기는 반환값을 받는 상위 호출부 책임이며 해당 제품 호출부는 아직 없다. Disconnect 완료 실패의 Dispatch 정리는 유지한다. 앞선 변경으로 무인자가 된 ProcessDisconnect는 연결 상태 갱신·서비스 세션 제거와 제거 실패 시 소켓 종료를 담당한다. 정상 소켓 재사용 정책은 유지한다.
+
+백엔드 보고 기준 이번 변경의 Debug Core 빌드·diff 검사와 로컬 즉시 실패 2회 주입 검사가 통과했다. 플래그 해제·Owner 참조 수 복구·소켓 및 서비스 등록 유지를 확인한 뒤 정상 Disconnect도 확인했다. 기존 3회 재연결·실패 정리 검사도 통과했다. 앞선 회차의 요청 즉시 실패 주입 미재실행 기록은 이번 검사 결과로 갱신한다. PM은 RegisterDisconnect 구현을 대조했으며 실행 검증은 재수행하지 않았다.
+
+2026-11-12 최신 사용자 계약에 따라 CreateSession은 프로세스 초기 세션 수만큼 생성할 때 호출하고 Session::Init은 세션별 최초 1회만 수행한다. 최신 책임 분리 결정에 따라 IOCP 등록은 Service가 담당한다. Service::CreateSession은 팩토리 → SetService → Init → Register → 출력 전달 순서다. Init은 최초 소켓 생성·클라이언트 옵션/Bind만 담당한다. 새 소켓 여부 검사·등록 생략 분기는 없으며 정상 재사용이 CreateSession/Init을 다시 거치지 않아 중복 등록하지 않는다. 플래그·버퍼·큐는 생성자 초기값을 사용하고 이벤트는 요청 직전에 Init한다. Session::Init의 반복 상태 초기화·기존 소켓 재사용 분기와 미사용 RecvBuffer::Reset을 제거했다. 정상 재연결은 CreateSession/Init 재호출이나 별도 Reset 없이 같은 세션·소켓을 사용한다.
+
+AddSession/RemoveSession 실패 세션은 폐기하고 풀에 반환하지 않으며 정상 종료한 세션·소켓만 재사용한다. RemoveSession 실패 시 소켓을 닫고 원래 오류를 반환한다. 풀 자체와 실제 Recv/Send 처리·데이터 정리·풀 반환은 미구현이다. _isBound/_canReuseSocket 관리·서비스 일치 검사·중복 Init 방어는 이전 요청으로 제거한 상태다.
+
+백엔드 보고 기준 Service 등록 책임 복원 후 Debug Core 빌드·diff 검사·Git 제외 로컬 SocketReuse 검사가 통과했다. CreateSession/Init 최초 1회 후 동일 세션으로 실제 3회 재연결하며 ID·핸들·포트 유지와 AddSession/RemoveSession 실패 정리를 확인했다. 이전 검사의 반복 Init·Recv 위치 초기화 기대는 현재 계약에 적용하지 않는다. 실제 풀 폐기·반환, 진행 중 Recv/Send 완료 처리, 서버 Listener 경로는 미검증이다. PM은 Init 구현과 Reset 제거를 대조했으며 실행 검증은 재수행하지 않았다.
+
+11/12 변경 과정에서 기존 소켓을 매번 IOCP에 등록하는 시도는 두 번째 준비에서 Windows 오류 87로 실패했다. 백엔드가 결과 확인 전에 보낸 성공 보고는 철회됐다. 순수 WSASocketW/CreateIoCompletionPort probe에서도 동일 소켓·동일 완료 포트 첫 등록 성공 후 두 번째 등록에서 nullptr/GetLastError=87을 재현했다고 보고했다. 중간 구현의 동일 Session 반환 팩토리·등록 생략 분기는 변경 이력이며, 현재 재사용 검사는 최초 생성 후 동일 세션 재연결을 사용한다. 현재 기본 팩토리는 매번 새 세션을 만든다.
+
+11/11 변경 이력으로 소켓 생성 책임을 생성자에서 명시적 Init으로 분리하고 소멸자의 CloseSocket 및 실패 로그를 유지했다. 당시 반복 Init의 플래그·이벤트·Recv 위치·송신 큐 초기화와 RecvBuffer::Reset은 11/12 최신 계약으로 제거됐다. ProcessConnect의 AddSession 실패 시 소켓 종료와 원래 오류 반환은 유지하며 실패 세션 재사용은 폐기 정책으로 대체했다. IocpEvent::Init의 OVERLAPPED 초기화·SetOwner(nullptr), 요청 직전 Owner 설정 및 즉시 실패·IOCP 완료 시 참조 해제 규약은 유지한다.
+
+2026-11-06 사용자 요청으로 단순 SendBuffer를 구현했다. 고정 Vector 저장소와 데이터/쓰기 위치·크기/여유 공간 API, 크기 오류 상태 반환을 제공한다. 백엔드 보고 기준 Debug·Release Core·로컬 검사 빌드와 선택 CTest 각 1/1 통과다. 실제 WSASend·부분 송신·세션 큐 연동과 청크·TLS 비교는 아직 수행하지 않았다.
+
+2026-11-05 사용자 명확화에 따라 RecvBuffer의 OnRead/OnWrite 상태 코드 TODO 두 곳을 구현했다. 음수 크기·읽기 범위 초과·쓰기 공간 부족을 구분하고 실패 시 위치를 보존한다. 백엔드 보고 기준 Debug·Release Core·로컬 검사 빌드와 backend_service_capacity 선택 검사 각 1/1 통과다. RecvBuffer는 계속 사용자 구현 단계이며 제품 송수신·전체 CTest 검증은 아니다.
 
 2026-11-04 사용자 지정으로 세션 생성 시 ID 발급과 ID 기반 등록·삭제를 추가했다. 사용자 HashMap<uint64, SessionRef>·reserve 변경을 유지하고 생성/IOCP 등록과 연결 성공 후 집합 추가는 분리했다. 백엔드 보고 기준 지정 대상 Debug·Release 빌드·선택 CTest 각 3/3 통과이며 제품 Listener 전체·전체 CTest 검증은 아니다.
 
@@ -45,6 +65,12 @@
 
 ## 확정한 사항
 
+- SendBuffer는 생성 시 양수 용량 assert와 고정 Vector를 사용한다. OnWrite·GetWritePos·GetDataSize 틀을 구현하고 GetFreeSize·가변/const GetData와 SendBufferRef를 추가했다. OnWrite는 음수·남은 공간 초과에 기존 버퍼 상태 코드를 반환하고 실패 시 크기를 유지하며 0은 성공이다. 송신 완료까지 참조를 유지하고 송신 중 데이터를 변경하지 않는 수명 계약을 명시했다. 초기 빈 틀 생성 기록은 과거 상태다.
+
+- RecvBuffer::OnRead/OnWrite는 음수에 SC_BUFFER_INVALID_SIZE, 읽기 범위 초과에 SC_BUFFER_INSUFFICIENT_DATA, 쓰기 공간 부족에 SC_BUFFER_INSUFFICIENT_SPACE를 반환한다. 한국어 상태 설명을 추가했고 실패 시 읽기/쓰기 위치를 유지하며 0·허용 경계는 성공 처리한다. 사용자 생성·압축 로직은 변경하지 않았고 생성 용량 상한은 이번 요청 범위에서 제외했다. 이전 RecvBuffer 빈 틀 설명은 최초 생성 시점의 이력이며 현재 API는 이 항목을 따른다.
+
+- 2026-11-04 사용자 요청으로 `Core/RecvBuffer.h·cpp`와 `SendBuffer.h·cpp`에 빈 생성자·소멸자만 추가하고 CMake Core 목록에 등록했다. 실제 버퍼 관리·송수신 로직은 아직 없으며 Listener의 Accept 주소 버퍼 문제도 이 파일 생성만으로 해결되지 않는다. 백엔드 보고 기준 정상 CMake 구성·Debug Core 빌드·공백 검사 통과, 소스 BOM·CRLF 적용. 실행·새 테스트·Release·커밋은 미수행이다. PM은 기본 파일 내용·CMake 등록만 대조했고 코드 수정·빌드·실행·QA는 하지 않았다.
+
 - Session 생성자는 static Atomic<uint64>로 ID를 한 번 발급하고 private _sessionId·GetSessionId만 제공한다. setter는 없다. Service의 세션 저장소는 HashMap<uint64, SessionRef>이며 AddSession은 같은 잠금 안에서 ID find→정원 검사→emplace를 수행한다. operator[]로 빈 항목을 만들지 않고 중복 등록은 개수를 늘리지 않는다. 최신 요청으로 RemoveSession은 StatusCode를 반환한다. nullptr는 SC_SERVICE_INVALID_SESSION, 미등록 ID는 새 SC_SERVICE_SESSION_NOT_FOUND, 실제 ID erase 성공은 SC_SUCCESS와 기존 Info 로그로 구분한다. 제품 호출부는 아직 없다. CreateSession의 생성·IOCP 등록과 연결 성공 후 AddSession은 분리하며 정원을 예약하지 않는다.
 
 - 2026-11-02 사용자 지정으로 Listener::ProcessAccept에서 AddSession 반환값을 확인한다. 실패하면 상태 설명·코드를 Warning 로그로 남기고 지역 세션 참조를 해제한 뒤 기존 RegisterAccept를 호출하고 반환한다. 백엔드 보고 기준 Debug Core 빌드·공백 검사 통과. 새 테스트·실제 Accept 실패 주입·Release·커밋은 미수행이다. 기존 주소 버퍼·재귀 재시도·종료 동기화·이벤트 해제 보류 사항은 이번에 변경하지 않았다. PM은 실패 분기만 대조했고 코드 수정·빌드·실행·QA는 하지 않았다.
@@ -68,7 +94,7 @@
 - 2026-10-30 사용자 지침으로 사용자 직접 수정 코드의 추가 변경은 이유 설명·사전 질문·승인을 거치도록 team.md와 coding-standards.md에 반영했다. 이번 지정 변경은 IocpCore 생성자·소멸자가 Init/Close 반환값을 확인하고 실패 시 상태 설명·Windows 원본 오류를 LOG_ERROR로 기록하는 것뿐이다. 기존 생성자 초기화·소멸자 해제 구조는 유지한다. 백엔드 보고 기준 Debug Core 빌드·대상 diff 검사 통과, Session::Dispatch의 C4100 경고는 유지한다. 실패 강제 주입·실행·새 테스트·Release·커밋은 미수행이다. PM은 IocpCore 반영 상태를 확인했고 코드 수정·빌드·실행은 하지 않았다.
 
 - 현재 Service는 IOCP 코어·세션 팩토리·세션 집합을 보관하며 ServerService/ClientService의 Start는 기반 Start의 IOCP·팩토리 검사를 먼저 호출하고 실패를 반환한다. `CreateSession(OUT SessionRef& session)`은 StatusCode를 반환하고 IOCP·팩토리·널 결과를 검사하며 실패 시 기존 출력을 보존한다. 등록 실패는 원래 상태 코드를 반환한다. 최신 사용자 요청으로 CreateSession 내부 로그·Logger include·GetLastError 조회는 제거하고 호출자가 상태를 확인해 로그 한 줄을 남기도록 책임을 정했다. SC_SERVICE_INVALID_SESSION_FACTORY·SC_SERVICE_SESSION_CREATE_FAILED를 자동 번호로 추가했다. 서비스는 shared_ptr로 소유해야 하고 세션은 서비스의 weak_ptr를 보관한다. 생성 성공과 세션 집합 추가는 별도다.
-- 현재 Session 생성자는 CreateTcpSocket, 소멸자는 CloseSocket을 호출한다. 사용자 요청으로 반환 StatusCode를 확인해 실패 시에만 설명과 WSAGetLastError를 LOG_ERROR로 기록했다. 앞선 소켓 미생성 검토 사항은 이후 사용자 변경으로 현재 상태와 달라졌다. 집합 동기화·최대 수 제한과 내부 전제 처리는 위 2026-10-31 항목을 따른다. 연결·송수신·리스너·워커·Session 완료 처리는 미완료다. 현재 소켓 생성 코드가 있어도 제품 접속 흐름 완료를 의미하지 않는다.
+- Session 소켓 수명과 최초 초기화·Service의 IOCP 등록 책임은 위 2026-11-12 항목을 따른다. 생성자의 소켓 생성·실패 로그는 이전 구현 이력이며, 현재는 Service::CreateSession이 명시적으로 소켓 생성 결과를 확인한다. 소멸자의 소켓 종료·실패 로그는 유지한다. 집합 동기화·최대 수 제한과 내부 전제 처리는 위 2026-10-31 항목을 따른다. 제품 접속·송수신·종료 흐름의 전체 완료 검증은 남아 있다.
 
 - 2026-10-29 사용자 요청으로 `Core/Service.h·cpp`에 기본 생성자·가상 소멸자만 둔 Service 틀을 추가하고 CMake Core 목록에 등록했다. 이는 최초 빈 틀 추가 시점의 이력이며 현재 Service/Session 구현 상태는 위 2026-10-30 항목을 따른다. 백엔드 보고 기준 CMake 자동 재구성·Debug 빌드 성공, diff 공백 검사·새 파일 BOM/CRLF 확인. 실행·새 테스트·Release 빌드·커밋은 미수행이다. PM은 파일 내용·CMake 등록만 대조하고 빌드·실행은 재수행하지 않았다.
 
@@ -121,6 +147,8 @@
 
 ## 결정 대기 및 제한
 
+- 2026-11-06 사용자 합의로 단순 SendBuffer를 먼저 구현한 뒤 동일 부하에서 청크·TLS 방식과 할당 횟수·처리량·지연 시간·메모리 사용량을 비교할 계획이다. 이전 SendBuffer/Chunk/Manager·스레드별 청크 배정 구조는 후속 후보로 기록했다. 비동기 완료 전 재사용 금지·다른 스레드 해제도 정확성 확인 대상이다. [후속 비교 계획](../specs/send-buffer-comparison.md)에 장기 보존했으며 현재 청크 구현·벤치마크 실행은 요청하거나 수행하지 않았다.
+
 - 2026-10-26 사용자 요청으로 Git 채팅이 `build/backend-template`에서 추가 분할 로컬 커밋을 완료했다. `80bc534` 공통 타입·동기화·컨테이너 별칭, `15f49df` StatusCode·C++11 정리·TCP 유틸리티, `df90360` 관련 문서다. 이전 2026-10-24 세 커밋 이후 작업을 기록했으며 main·dev에는 아직 통합하지 않았다. Git 보고와 PM 확인 시 작업 트리·스테이징은 깨끗했다. 이 완료 사실을 기록하는 현재 status.md 수정은 후속 미커밋 변경이다. Git 보고 기준 Core·Server·TestClient 파일 해시는 커밋 전후 동일하고 로컬 테스트·산출물·로그는 제외, TEMPLATE 추적은 유지했다. 브랜치 전환·push·PR·병합·추가 빌드·테스트·리뷰·QA는 수행하지 않았다.
 
 - 2026-10-24 사용자 요청으로 Git 담당 채팅을 생성했다. 식별자는 `01a16d0d-e967-7fa3-b4cb-f7c57bd68c6c`(local)이며 PM·백엔드와 같은 체크아웃을 공유한다. 읽기 전용 인수인계와 사용자 작업 요청 대기를 전달했다. 이번 생성으로 스테이징·커밋·브랜치 전환·원격 연결·push·PR·병합을 실행하지 않았다. 실제 역할 등록은 team.md를 따른다.
@@ -145,6 +173,10 @@
 - PCH 추가 후 정상 CMake 구성은 vcpkg 7zip v26.02 다운로드의 DNS 오류로 실패했다. 백엔드 세션은 외부 의존성이 비어 있는 상태에서 검증 중에만 `VCPKG_MANIFEST_INSTALL=OFF`로 빌드하고 이후 캐시를 ON으로 복원했다고 보고했다. 2026-10-23 PM이 샌드박스 밖 도구 캐시 접근으로 manifest 설치 ON 상태의 정상 구성을 완료했다. 제한된 실행 환경에서는 같은 다운로드 DNS 오류가 발생할 수 있다. 프리셋과 manifest 설치 설정은 유지했다.
 
 ## 검증 상태
+
+- 백엔드 세션의 2026-11-06 기본 SendBuffer 완료 보고: Debug·Release Core·로컬 검사 빌드와 backend_service_capacity 선택 CTest 각 1/1 통과. 음수·초과·0·부분·경계·데이터 보존·공유 참조 수명을 확인했다. 실제 WSASend·부분 송신·세션 큐 연동·청크/TLS·성능 측정·전체 CTest·커밋은 미수행이다. PM은 버퍼 API·구현·별칭·README를 대조했고 코드 수정·빌드·실행·추가 리뷰·QA는 하지 않았다.
+
+- 백엔드 세션의 2026-11-05 RecvBuffer TODO 완료 보고: Debug·Release Core 및 로컬 검사 빌드, backend_service_capacity 선택 CTest 각 1/1 통과. 로컬 검사에 버퍼 음수·초과·0·경계·실패 위치 보존을 추가했다. 전체 CTest·제품 송수신·커밋은 미수행이다. PM은 RecvBuffer 구현·상태 항목과 설명만 대조했고 코드 수정·빌드·실행·추가 리뷰·QA는 하지 않았다.
 
 - 백엔드 세션의 2026-11-04 RemoveSession 상태 반환 후속 보고: Debug·Release 관련 4대상 빌드·선택 CTest 각 3/3 통과, 로컬 검사에서 반환값을 확인했다. 기존 Listener/Session 경고는 유지한다. 전체 CTest·제품 Listener 전체 흐름·커밋은 미수행이다. PM은 반환 분기·상태 항목·선언을 대조했고 코드 수정·빌드·실행·QA는 하지 않았다. 이전 nullptr·미등록 무시 계약은 이 변경으로 대체한다.
 

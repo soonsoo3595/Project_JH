@@ -1,6 +1,6 @@
 # Project JH 코딩 규약
 
-최종 갱신: 2026-10-31 (Asia/Seoul)
+최종 갱신: 2026-11-11 (Asia/Seoul)
 상태: 이전 프로젝트 규약에서 적용 가능한 항목을 옮긴 초기 문서. 확정 규칙과 제안을 구분한다.
 
 ## 적용 범위
@@ -40,7 +40,7 @@
 
 ## 백엔드 이름·서식 — 확정
 
-- IOCP 결과는 StatusCode의 SC_IOCP_ 항목으로 구분하며 번호 대역은 사용하지 않는다. IocpCore는 생성자에서 초기화하고 IsInitialized로 확인하며 Register/Dispatch를 제공한다. Init·Close는 private이고 소멸 전에 모든 완료 처리와 워커 합류를 마친다. 완료 포트만 소유하며 소켓·이벤트·버퍼는 완료 처리까지 호출자가 유지한다. IocpEvent는 복사·이동하지 않고 요청 전 SetOwner로 객체 참조를 설정한다. 완료 시 콜백 직전에 이벤트 소유 참조를 비우고 지역 shared_ptr로 콜백 동안 객체 수명을 유지한다. 재요청 시 소유자를 다시 설정하고 완료 통지가 없는 즉시 실패는 호출자가 참조를 해제한다. Init은 OVERLAPPED만 초기화한다. 정상·실패·취소 완료는 객체 Dispatch의 바이트 수·Windows 원본 오류로 전달하고 패킷 없는 대기 실패·타임아웃과 구분한다. 이벤트 재사용·객체 상태는 호출자가 동기화하며 소멸을 다른 호출과 동시에 실행하지 않는다.
+- IOCP 결과는 StatusCode의 SC_IOCP_ 항목으로 구분하며 번호 대역은 사용하지 않는다. IocpCore는 생성자에서 초기화하고 IsInitialized로 확인하며 Register/Dispatch를 제공한다. Init·Close는 private이고 소멸 전에 모든 완료 처리와 워커 합류를 마친다. 완료 포트만 소유하며 소켓·이벤트·버퍼는 완료 처리까지 호출자가 유지한다. IocpEvent는 복사·이동하지 않고 요청 전 SetOwner로 객체 참조를 설정한다. 완료 시 콜백 직전에 이벤트 소유 참조를 비우고 지역 shared_ptr로 콜백 동안 객체 수명을 유지한다. 재요청 시 소유자를 다시 설정하고 완료 통지가 없는 즉시 실패는 호출자가 참조를 해제한다. IocpEvent::Init은 이전 I/O 완료 처리가 끝난 후 호출하며 OVERLAPPED 초기화와 SetOwner(nullptr)를 함께 수행한다. Init 후 I/O 요청 직전에 SetOwner를 설정한다. 정상·실패·취소 완료는 객체 Dispatch의 바이트 수·Windows 원본 오류로 전달하고 패킷 없는 대기 실패·타임아웃과 구분한다. 이벤트 재사용·객체 상태는 호출자가 동기화하며 소멸을 다른 호출과 동시에 실행하지 않는다.
 
 - 출력·갱신 참조 매개변수는 out 이름 접두사 대신 `OUT` 매크로로 표시한다. 예: `CreateTcpSocket(OUT SOCKET& socket)`, `GetLocalAddress(SOCKET socket, OUT NetAddress& address)`. `OUT`은 동작을 바꾸지 않는 빈 표기이며 Types.h에서 미정의 시 정의한다. 읽기 전용 const 참조 입력에는 붙이지 않는다. 기존 값을 읽고 갱신하는 인자도 OUT으로 표시하며 원래 값에 대한 입력 조건은 함수 주석으로 명시한다.
 
