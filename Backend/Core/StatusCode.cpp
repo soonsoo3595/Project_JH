@@ -22,6 +22,10 @@ const char* GetStatusMessage(StatusCode code) noexcept
 	case StatusCode::SC_NET_BIND_FAILED: return "소켓 주소 바인딩 실패";
 	case StatusCode::SC_NET_ALREADY_CONNECTED: return "이미 연결된 소켓";
 	case StatusCode::SC_NET_CONNECT_FAILED: return "소켓 연결 요청 실패";
+	case StatusCode::SC_NET_CONNECT_IN_PROGRESS: return "소켓 연결 시도가 이미 진행 중";
+	case StatusCode::SC_NET_NOT_CONNECTED: return "연결되지 않은 소켓";
+	case StatusCode::SC_NET_DISCONNECT_FAILED: return "소켓 연결 종료 요청 실패";
+	case StatusCode::SC_NET_DISCONNECT_IN_PROGRESS: return "소켓 연결 종료가 이미 진행 중";
 	case StatusCode::SC_NET_LISTEN_FAILED: return "소켓 연결 대기 설정 실패";
 	case StatusCode::SC_NET_SOCKET_CLOSE_FAILED: return "소켓 종료 실패";
 	case StatusCode::SC_NET_LOCAL_ADDRESS_FAILED: return "소켓 로컬 주소 조회 실패";
@@ -43,6 +47,7 @@ const char* GetStatusMessage(StatusCode code) noexcept
 
 	// 서비스
 	case StatusCode::SC_SERVICE_NOT_FOUND: return "서비스를 찾을 수 없음";
+	case StatusCode::SC_SERVICE_INVALID_TYPE: return "요청을 지원하지 않는 서비스 타입";
 	case StatusCode::SC_SERVICE_INVALID_SESSION_FACTORY: return "세션 팩토리가 설정되지 않음";
 	case StatusCode::SC_SERVICE_SESSION_CREATE_FAILED: return "세션 팩토리가 세션을 생성하지 못함";
 	case StatusCode::SC_SERVICE_SESSION_LIMIT_REACHED: return "최대 세션 수에 도달함";

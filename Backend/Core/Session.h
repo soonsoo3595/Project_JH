@@ -33,6 +33,15 @@ public:
 	virtual HANDLE				GetHandle() override { return reinterpret_cast<HANDLE>(_socket); }
 	virtual void				Dispatch(IocpEvent* iocpEvent, DWORD numOfBytes = 0, DWORD error = ERROR_SUCCESS) override;
 
+public:
+	// 서비스 설정 후 최초 생성 시 한 번 호출해 소켓을 준비한다.
+	StatusCode					Init();
+	// 소켓 종료 후에도 남은 I/O의 완료 처리까지 세션과 버퍼를 유지해야 한다.
+	StatusCode					CloseSocket();
+
+	StatusCode					Connect();
+	StatusCode					Disconnect();
+
 private:
 	StatusCode					RegisterConnect();
 	StatusCode					RegisterDisconnect();
@@ -48,7 +57,10 @@ private:
 	uint64						_sessionId = 0;
 	std::weak_ptr<Service>		_service;
 	SOCKET						_socket = INVALID_SOCKET;
+
 	Atomic<bool> 				_isConnected = false;
+	Atomic<bool> 				_isConnecting = false;
+	Atomic<bool> 				_isDisconnecting = false;
 
 private:
 	Mutex						_mutex;

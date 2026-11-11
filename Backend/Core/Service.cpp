@@ -70,7 +70,13 @@ StatusCode Service::CreateSession(OUT SessionRef& session)
 	{
 		return StatusCode::SC_SERVICE_SESSION_CREATE_FAILED;
 	}
+
 	createdSession->SetService(shared_from_this());
+	const StatusCode initResult = createdSession->Init();
+	if (initResult != StatusCode::SC_SUCCESS)
+	{
+		return initResult;
+	}
 
 	const StatusCode result = Register(createdSession);
 	if (result != StatusCode::SC_SUCCESS)

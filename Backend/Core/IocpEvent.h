@@ -25,7 +25,7 @@ public:
 	IocpEvent(IocpEvent&&) = delete;
 	IocpEvent& operator=(IocpEvent&&) = delete;
 
-	// 이전 I/O의 완료 처리 후 호출한다. 소유 참조는 유지하고 OVERLAPPED만 초기화한다.
+	// 이전 I/O의 완료 처리 후 호출한다. OVERLAPPED를 초기화하고 소유 참조를 해제한다.
 	void			Init();
 
 	IocpEventType	GetEventType() const					{ return _type; }
