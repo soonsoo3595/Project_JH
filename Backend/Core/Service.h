@@ -37,7 +37,7 @@ public:
 
 	StatusCode			CreateSession(OUT SessionRef& session);
 	StatusCode			AddSession(SessionRef session);
-	StatusCode				RemoveSession(SessionRef session);
+	StatusCode			RemoveSession(SessionRef session);
 
 public:
 	ServiceType			GetType() const noexcept			{ return _type; }

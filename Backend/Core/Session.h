@@ -11,6 +11,8 @@ class IocpEvent;
 
 class Session : public IocpObject
 {
+	friend class Listener;
+
 	enum
 	{
 		BUFFER_SIZE = 0x10000, // 64KB

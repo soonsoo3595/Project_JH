@@ -126,6 +126,8 @@ void Listener::RegisterAccept(AcceptEvent* acceptEvent)
 	shared_ptr<ServerService> servicePtr = _service.lock();
 	if (servicePtr == nullptr)
 	{
+		acceptEvent->session.reset();
+		Close();
 		return;
 	}
 
@@ -174,24 +176,29 @@ void Listener::ProcessAccept(AcceptEvent* acceptEvent)
 		return;
 	}
 
-	const StatusCode result = SocketUtils::SetUpdateAcceptSocket(session->GetSocket(), _socket);
-	if (result != StatusCode::SC_SUCCESS)
 	{
-		const int nativeError = ::WSAGetLastError();
-		LOG_ERROR("Accept 컨텍스트 갱신 실패: %s (Winsock 오류: %d)", GetStatusMessage(result), nativeError);
-		acceptEvent->session.reset();
-		session.reset();
-		RegisterAccept(acceptEvent);
-		return;
+		const StatusCode result = SocketUtils::SetUpdateAcceptSocket(session->GetSocket(), _socket);
+		if (result != StatusCode::SC_SUCCESS)
+		{
+			const int nativeError = ::WSAGetLastError();
+			LOG_ERROR("Accept 컨텍스트 갱신 실패: %s (Winsock 오류: %d)", GetStatusMessage(result), nativeError);
+			acceptEvent->session.reset();
+			session.reset();	
+			RegisterAccept(acceptEvent);
+			return;
+		}
 	}
 
-	const StatusCode addResult = servicePtr->AddSession(session);
-	if (addResult != StatusCode::SC_SUCCESS)
 	{
-		LOG_WARNING("수락 세션 등록 실패: %s (상태 코드: %d)", GetStatusMessage(addResult), static_cast<int>(addResult));
-		session.reset();
-		RegisterAccept(acceptEvent);
-		return;
+		StatusCode result = session->ProcessConnect();
+		if (result != StatusCode::SC_SUCCESS)
+		{
+			LOG_ERROR("세션 연결 처리 실패: %s (상태 코드: %d)", GetStatusMessage(result), static_cast<int>(result));
+			acceptEvent->session.reset();
+			session.reset();	
+			RegisterAccept(acceptEvent);
+			return;
+		}
 	}
 
 	RegisterAccept(acceptEvent);

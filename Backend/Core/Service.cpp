@@ -5,8 +5,6 @@
 #include "Core/Listener.h"
 #include "Core/Logger.h"
 
-#include <cassert>
-
 Service::Service(ServiceType type, NetAddress address, int32 maxSessionCount) 
 	: _type(type), _address(address), _maxSessionCount(maxSessionCount)
 {
@@ -154,12 +152,11 @@ StatusCode ServerService::Start()
 	
 	_listener = std::make_shared<Listener>();
 
-	// Listener가 Listen을 성공적으로 시작했는지 확인
 	const StatusCode listenerResult = _listener->Start(static_pointer_cast<ServerService>(shared_from_this()));
 	if (listenerResult != StatusCode::SC_SUCCESS)
 	{
 		(void)Stop();
-		_listener.reset();
+		_listener.reset();		// 리스너를 시작하지 못했으므로 처리 못한 I/O가 없으니 즉시 해제한다.
 
 		return listenerResult;
 	}
@@ -174,6 +171,7 @@ StatusCode ServerService::Stop()
 		return StatusCode::SC_SUCCESS;
 	}
 
+	// 서비스가 종료되면 리스너가 수락 중인 세션을 모두 종료하고, 리스너 소켓을 닫는다.
 	const StatusCode result = _listener->Close();
 	if (result != StatusCode::SC_SUCCESS)
 	{

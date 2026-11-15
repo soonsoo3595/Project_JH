@@ -168,6 +168,7 @@ StatusCode Session::RegisterDisconnect()
 	_disconnectEvent.SetOwner(shared_from_this());
 
 	// 세션을 종료할 때, 소켓을 재사용할 수 있도록 TF_REUSE_SOCKET 플래그를 설정한다.
+	// Disconnect는 서버로 전달되는 것이 아니라, 로컬 소켓을 종료하는 것이므로, 서버가 연결 해제 이벤트를 받지 못한다.
 	if (false == SocketUtils::DisconnectEx(_socket, &_disconnectEvent, TF_REUSE_SOCKET, 0))
 	{
 		int32 errorCode = ::WSAGetLastError();
