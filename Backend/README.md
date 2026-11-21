@@ -46,9 +46,9 @@ ctest --preset windows-release
 
 ## 컨테이너
 
-`Core/Container.h`는 표준 컨테이너의 프로젝트 별칭을 제공한다. `Array`, `Vector`, `List`, `Map`, `Set`, `Deque`, `Queue`, `Stack`, `PriorityQueue`, `HashMap`, `HashSet`을 사용하며 현재는 표준 할당자를 유지한다. `Array`의 크기는 `std::size_t`이고 정렬·해시 비교자와 어댑터의 기반 컨테이너는 템플릿 인자로 지정할 수 있다.
+`Core/Container.h`는 표준 컨테이너의 프로젝트 별칭을 제공한다. 동적 컨테이너 `Vector`, `List`, `Map`, `Set`, `Deque`, `HashMap`, `HashSet`은 `StlAllocator`를 사용하며 `Allocator.h`의 공통 `Allocator` 별칭으로 정책을 선택한다. `Queue`, `Stack`, `PriorityQueue`는 기본 기반 컨테이너를 통해 적용된다. 별도 할당이 없는 `Array`는 그대로 유지하며 크기는 `std::size_t`다. 정렬·해시 비교자와 어댑터의 기반 컨테이너는 템플릿 인자로 지정할 수 있다. 메모리 풀 내부 벡터는 초기화 재진입을 막기 위해 표준 할당자를 유지한다.
 
-`String`은 UTF-8 텍스트를 위한 `std::string` 별칭이다. 자동 인코딩 변환·검증이나 동기화를 제공하지 않는다. Windows UTF-16 API와의 변환은 기존처럼 경계에서 처리한다. Core·서버·클라이언트 PCH에 포함하며, 헤더에서 사용하면 `Core/Container.h`를 직접 포함한다. 기존 표준 컨테이너를 일괄 변경하지 않는다.
+`String`은 UTF-8 텍스트를 위한 `std::basic_string<char, std::char_traits<char>, StlAllocator<char>>` 별칭이다. 할당자가 다른 `std::string`과는 다른 타입이므로 필요한 경계에서 데이터와 길이를 전달해 명시적으로 변환한다. 자동 인코딩 변환·검증이나 동기화를 제공하지 않는다. Windows UTF-16 API와의 변환은 기존처럼 경계에서 처리하며 해당 임시 문자열은 같은 정책의 `WString`을 사용한다. Core·서버·클라이언트 PCH에 포함하며, 헤더에서 사용하면 `Core/Container.h`를 직접 포함한다. Logger::Init/Log의 문자열 입력도 String이다. 메모리 관리 자체의 초기화 및 외부 자원용 할당은 원래 방식을 유지한다.
 
 ## 주소·소켓 기본 기능
 
@@ -103,7 +103,7 @@ I/O 요청 전 `IocpEvent::SetOwner()`로 소유 객체를 설정하고 완료 �
 
 ## 작성 중인 서비스·세션
 
-`Service`는 IOCP 코어와 세션 팩토리·`HashMap<uint64, SessionRef>`를 보관한다. `ServerService`와 `ClientService`의 `Start()`는 부모의 IOCP 초기화·팩토리 설정 검사를 먼저 호출한다. 서비스는 `shared_ptr`로 소유하고 `Session`의 서비스 참조는 `weak_ptr`로 유지한다.
+`Service`는 IOCP 코어와 세션 팩토리·`HashMap<uint64, SessionRef>`를 보관한다. 생성자는 `Service(type, address, factory, maxSessionCount)`이며 ServerService/ClientService는 `(address, factory, maxSessionCount)`로 받는다. 생성할 세션 타입은 호출부의 팩토리에서 선택하며 내부 기본 Session 팩토리는 없다. 예를 들어 `MakeShared<ServerService>(address, []() -> SessionRef { return MakeShared<GameSession>(); }, 100)`처럼 지정한다. IOCP 코어는 기존처럼 서비스 내부에서 생성한다. `ServerService`와 `ClientService`의 `Start()`는 부모의 IOCP 초기화·팩토리 설정 검사를 먼저 호출한다. 서비스는 `shared_ptr`로 소유하고 `Session`의 서비스 참조는 `weak_ptr`로 유지한다.
 
 `CreateSession(OUT SessionRef& session)`은 `StatusCode`를 반환한다. 성공했을 때만 출력 인자를 교체하며 실패하면 기존 출력 값을 유지한다. 성공한 세션은 IOCP에 등록되고 서비스의 약한 참조를 보관한다. 해시맵에 추가하는 작업은 별도다. Session 생성자는 프로세스 공통 atomic 카운터로 1부터 ID를 한 번 발급하며 GetSessionId()로 조회한다. 삭제된 ID는 재사용하지 않고 생성·등록 실패에 따른 번호 공백은 허용한다. AddSession은 ID를 발급하지 않고 find로 중복을 검사한 뒤 정원 검사와 emplace를 같은 잠금 안에서 처리한다. RemoveSession은 StatusCode를 반환하며 nullptr는 SC_SERVICE_INVALID_SESSION, 미등록 세션은 SC_SERVICE_SESSION_NOT_FOUND, ID 기반 삭제 성공은 SC_SUCCESS다. 실제 삭제 시에만 Info 로그를 기록한다.
 

@@ -1,9 +1,29 @@
 # Project JH 현재 상태
 
-최종 갱신: 2026-11-12 (Asia/Seoul)
+최종 갱신: 2026-11-21 (Asia/Seoul)
 상태 관리: 현재 PM 채팅
 
 ## 현재 단계
+
+2026-11-21 후속 사용자 명시 요청으로 SessionFactory를 서비스 생성자에 필수 주입한다. Service(type, address, factory, maxSessionCount), ServerService/ClientService(address, factory, maxSessionCount) 형태이며 내부 고정 Session 팩토리는 제거했다. 팩토리는 std::move로 전달·보관하고 빈 팩토리의 Start/CreateSession 오류 검사는 유지한다. IOCP 코어는 기존처럼 서비스 내부에서 생성한다. Service.h/cpp·README와 로컬 검사 fixture를 갱신했다. 백엔드 보고 기준 이번 변경의 Debug/Release 전체 빌드·CTest 각 7/7 통과이며 실제 연결 검사에서 서버·클라이언트의 서로 다른 파생 Session 타입과 빈 팩토리의 전용 상태 반환을 확인했다. 별도 SocketReuse fixture는 호출 인자만 수정하고 독립 재실행은 하지 않았다. 제품 Main의 서비스 호출은 아직 없어 변경하지 않았고 커밋은 미수행이다. PM은 생성자 선언·팩토리 보관을 대조했으며 빌드·실행은 재수행하지 않았다.
+
+2026-11-21 추가 사용자 승인으로 기존 객체 생성·로거 할당도 공통 정책에 연결했다. Service의 IocpCore·Listener 생성은 MakeShared를 사용하며 MakeShared는 객체에 Xnew/Xdelete, 제어 블록에 StlAllocator를 적용한다. AcceptEvent는 Xnew로 생성하고 모든 Owner 완료 후 Listener 소멸자에서 Xdelete로 해제한다. Logger의 문자열·UTF-16·버퍼·스트림도 String/WString/Vector와 할당자 지정 스트림으로 전환했으며 Init/Log 문자열 입력은 String이다. WString은 StlAllocator<wchar_t> 기반으로 Windows UTF-16 경계 처리에 사용한다. Memory 초기화용 표준 vector·MemoryPool 생성, 블록 기반 CRT/OS 할당과 FILE의 fclose는 유지한다. README·Memory.md에 적용 범위를 반영했다.
+
+백엔드 보고 기준 최종 Debug/Release 전체 빌드·전체 CTest 각 7/7이 통과했다. 기본 Pool 정책의 로컬 통합 검사에서 긴 한글·스레드 로그, 실제 Server/ClientService 기본 팩토리와 ConnectEx/AcceptEx·양측 DisconnectEx, Stop 후 Accept 2건 취소 완료 처리·리스너/이벤트/weak 수명을 확인했다. Base/Pool/Stomp별 메모리 헬퍼·Container 검사는 Debug 6/6·Release 6/6 통과이며 weak 제어 블록 수명 검사를 추가했다. 구형 API·Service 생성자와 맞지 않던 로컬 검사 fixture를 검사 코드에서 정정했으며 제외한 검사는 없다고 보고했다. 제품 Main 흐름·Recv/Send·성능·강제 OOM·생성자 예외 주입·커밋은 미수행이다. PM은 공개 타입·MakeShared 구현과 변경 범위를 대조했으며 실행 검증은 재수행하지 않았다.
+
+2026-11-21 사용자 명시 요청으로 Container의 Vector/List/Deque/Map/Set/HashMap/HashSet/String에 StlAllocator를 적용했다. Queue/Stack/PriorityQueue는 기본 기반 컨테이너를 통해 적용하며 Array는 유지한다. String은 이제 StlAllocator<char>를 사용하는 basic_string으로 std::string과 다른 타입이며 API 경계에서 명시적으로 변환한다. Memory 내부 두 컨테이너는 표준 할당자 std::vector로 유지하고 Container 의존을 제거해 초기화 자기 재진입을 방지했다. README·Memory.md와 로컬 컨테이너 검사 조건부 등록을 갱신했다. 아래 이전 Container 표준 할당·String=std::string 설명은 변경 이력이다. 해당 컨테이너 전환 이후 객체 생성 경로도 아래와 같이 추가 적용했다.
+
+백엔드 보고 기준 이번 변경의 Debug/Release Core·서버·클라이언트 빌드 및 메모리·컨테이너 CTest 각 2/2, Base/Pool/Stomp 독립 선택 검사 Debug 6/6·Release 6/6이 통과했다. allocator_type·최초 생성·성장/복사/이동·노드/버킷 rebind·어댑터·64바이트 정렬·긴 String/String 키 해시·다른 스레드 소멸을 확인했다. BOM/CRLF·diff 검사도 통과했다. 실제 네트워크·성능·강제 OOM·전역 종료 순서·커밋은 미수행이다. PM은 Container·Memory 타입 선언을 대조하고 규약을 갱신했으며 빌드·실행은 재수행하지 않았다.
+
+2026-11-20 후속 사용자 승인으로 공통 할당 정책을 Allocator.h의 using Allocator = PoolAllocator 한 곳에서 선택하도록 통일했다. Xnew/Xdelete·생성 실패 시 RAII 반납·StlAllocator는 이 별칭을 사용하고 MakeShared도 Xnew를 통해 적용된다. Base/Pool/Stomp는 Alloc(size, alignment)/Release(ptr, alignment) 인터페이스를 공유하며 Base의 과도 정렬과 Stomp의 페이지 이상 정렬·보호 페이지 배치를 지원한다. Memory의 USE_STOMP_ALLOCATOR와 CMake JH_USE_STOMP_ALLOCATOR 옵션·관련 검사 정의를 제거했다. 현재 Memory는 풀 관리만 담당하며 내부 컨테이너는 표준 할당자를 유지한다. 정책 선택은 빌드 전 별칭을 변경하고 프로그램 전체를 다시 빌드하는 방식이다. 아래 11/17 CMake 옵션 설명은 최초 이식 이력이다.
+
+백엔드 보고 기준 이번 변경 후 기본 프로젝트 Debug/Release Core·서버·테스트 클라이언트 빌드 및 메모리 CTest 각 1/1이 통과했다. Git 제외 Tests/AllocatorPolicies에서 별칭만 Base/Pool/Stomp로 바꾼 메모리 모듈 전체 빌드·검사는 Debug 3/3·Release 3/3 통과다. Xnew/shared/STL·정렬 1~131072·nullptr 해제·Stomp 보호 페이지를 확인했다. 전체 기존 CTest·성능·강제 OOM·생성자 예외 주입·네트워크·커밋은 미수행이다. PM은 별칭 선언과 사용설명을 대조했으며 빌드·실행은 재수행하지 않았다.
+
+2026-11-20 사용자 요청으로 Memory::_pools와 _poolTable을 std::array에서 std::vector로 변경했다. 생성자에서 각각 48칸·4097칸을 확보하고 조회표는 nullptr로 초기화한다. unique_ptr 소유권과 풀 조회 동작은 유지한다. 백엔드 보고 기준 Debug Core·메모리 검사 빌드 및 전용 CTest 1/1 통과이며 이번 변경의 Release·Stomp·성능 측정·커밋은 미수행이다. PM은 타입 선언과 변경 범위를 확인했으며 빌드·실행은 재수행하지 않았다.
+
+2026-11-17 사용자 명시 요청으로 이전 본인 프로젝트의 Memory·MemoryPool·Allocator를 현재 Backend/Core에 이식했다. 원본 6파일을 확인해 현 타입·C++11 범위에 맞췄으며 크기별 48개 풀(헤더 포함 4096바이트 이하)·Windows SLIST·함수 지역 Memory 싱글턴, Base/Pool/Stomp/StlAllocator와 Xnew/Xdelete/MakeShared를 제공한다. 크기 오버플로·SLIST/페이로드 정렬·과도 정렬 직접 할당·객체 생성 실패 시 RAII 반납을 보완했다. 원시 할당 실패는 nullptr, Xnew/StlAllocator의 할당 실패·크기 초과는 abort 정책이다. [사용설명](../../Backend/Core/Memory.md), CMake 소스 등록·JH_USE_STOMP_ALLOCATOR 옵션과 로컬 MemoryTests 조건부 등록을 추가했다. 이번 범위에서 프로젝트 개요의 기존 메모리 풀 코드 재사용 금지 방향을 변경했다. 최초 이식 시 기존 호출부는 유지했으며 Container·Session 팩토리 등 추가 적용은 위 11/21 항목을 따른다.
+
+백엔드 보고 기준 기본 모드 Debug·Release Core/서버/테스트 클라이언트 빌드가 통과했다. 메모리 전용 CTest는 기본/Stomp × Debug/Release 각 1/1 통과다. 0~8192바이트·오버플로·블록 재사용·16/64바이트 정렬·STL rebind·shared 소멸·다른 스레드 반납·8스레드 8만 회·가상 보호 페이지 및 MEM_FREE를 확인했다. 새 소스 6개의 BOM/CRLF·diff 검사도 통과했다고 보고했다. 전체 기존 CTest·성능 측정·강제 OOM·생성자 예외 주입·실제 세션 할당 전환은 미수행이며 커밋은 아직 하지 않았다. PM은 사용설명과 파일 변경 범위를 확인했으며 코드 리뷰·빌드·실행은 수행하지 않았다.
 
 2026-11-12 후속 사용자 승인으로 ProcessConnect/ProcessDisconnect를 간소화했다. AddSession/RemoveSession 실패 시 (void)CloseSocket을 호출하고 원래 상태 코드를 반환한다. 중첩 소켓 종료 실패 로그는 제거했으며 소멸자의 최종 종료·실패 로그는 유지한다. ProcessConnect는 확보한 servicePtr를 사용하고 성공 후 RegisterRecv 결과를 직접 반환한다. ProcessDisconnect는 연결·종료 진행 플래그를 갱신한 뒤 서비스 제거 결과를 반환한다. 폐기 대상의 재사용 초기화·복구는 추가하지 않았다. 백엔드 보고 기준 이번 변경의 Debug Core 빌드·diff 검사·로컬 정상 3회 재연결·즉시 실패·완료 실패·Add/Remove 실패 검사가 통과했다. 실제 풀 폐기와 진행 중 Recv/Send 처리는 후속 범위다. PM은 두 함수 구현을 대조했으며 실행 검증은 재수행하지 않았다.
 
@@ -17,7 +37,7 @@ AddSession/RemoveSession 실패 세션은 폐기하고 풀에 반환하지 않�
 
 백엔드 보고 기준 Service 등록 책임 복원 후 Debug Core 빌드·diff 검사·Git 제외 로컬 SocketReuse 검사가 통과했다. CreateSession/Init 최초 1회 후 동일 세션으로 실제 3회 재연결하며 ID·핸들·포트 유지와 AddSession/RemoveSession 실패 정리를 확인했다. 이전 검사의 반복 Init·Recv 위치 초기화 기대는 현재 계약에 적용하지 않는다. 실제 풀 폐기·반환, 진행 중 Recv/Send 완료 처리, 서버 Listener 경로는 미검증이다. PM은 Init 구현과 Reset 제거를 대조했으며 실행 검증은 재수행하지 않았다.
 
-11/12 변경 과정에서 기존 소켓을 매번 IOCP에 등록하는 시도는 두 번째 준비에서 Windows 오류 87로 실패했다. 백엔드가 결과 확인 전에 보낸 성공 보고는 철회됐다. 순수 WSASocketW/CreateIoCompletionPort probe에서도 동일 소켓·동일 완료 포트 첫 등록 성공 후 두 번째 등록에서 nullptr/GetLastError=87을 재현했다고 보고했다. 중간 구현의 동일 Session 반환 팩토리·등록 생략 분기는 변경 이력이며, 현재 재사용 검사는 최초 생성 후 동일 세션 재연결을 사용한다. 현재 기본 팩토리는 매번 새 세션을 만든다.
+11/12 변경 과정에서 기존 소켓을 매번 IOCP에 등록하는 시도는 두 번째 준비에서 Windows 오류 87로 실패했다. 백엔드가 결과 확인 전에 보낸 성공 보고는 철회됐다. 순수 WSASocketW/CreateIoCompletionPort probe에서도 동일 소켓·동일 완료 포트 첫 등록 성공 후 두 번째 등록에서 nullptr/GetLastError=87을 재현했다고 보고했다. 중간 구현의 동일 Session 반환 팩토리·등록 생략 분기는 변경 이력이며, 현재 재사용 검사는 최초 생성 후 동일 세션 재연결을 사용한다. 당시 기본 팩토리는 매번 새 세션을 만들었으며 현재는 생성자로 전달하는 필수 SessionFactory 계약을 따른다.
 
 11/11 변경 이력으로 소켓 생성 책임을 생성자에서 명시적 Init으로 분리하고 소멸자의 CloseSocket 및 실패 로그를 유지했다. 당시 반복 Init의 플래그·이벤트·Recv 위치·송신 큐 초기화와 RecvBuffer::Reset은 11/12 최신 계약으로 제거됐다. ProcessConnect의 AddSession 실패 시 소켓 종료와 원래 오류 반환은 유지하며 실패 세션 재사용은 폐기 정책으로 대체했다. IocpEvent::Init의 OVERLAPPED 초기화·SetOwner(nullptr), 요청 직전 Owner 설정 및 즉시 실패·IOCP 완료 시 참조 해제 규약은 유지한다.
 
@@ -51,7 +71,7 @@ AddSession/RemoveSession 실패 세션은 폐기하고 풀에 반환하지 않�
 
 2026-10-25 사용자 요청으로 ErrorCode를 StatusCode, EC_를 SC_, GetErrorMessage를 GetStatusMessage로 변경 완료했다. 아래 현재 API 표기는 새 명칭을 기준으로 하며 동작·C++11 사용 범위와 nodiscard 미사용을 유지한다. 현재 숫자 정책은 아래 최신 결정을 따른다. 검증 이력의 옛 명칭은 당시 상태를 나타낸다.
 
-최신 사용자 결정으로 빌드 설정은 C++17을 유지하되 직접 작성하는 코드는 C++11 범위로 제한하고 기존 코드도 전환한다. 백엔드 세션이 string_view·filesystem·nodiscard·가변 string::data 사용 등을 정리 완료했다. NetAddress는 const String&, Logger는 const std::string&·const char*를 사용한다. 로거 파일 경로는 UTF-8 const std::string&로 받고 내부 Windows UTF-16·절대 경로 변환과 SHCreateDirectoryExW/GetFileAttributesW/_wfsopen으로 처리한다. shell32 링크와 PCH Shell 헤더를 추가했으며 경로 길이 제한은 Backend/README.md를 따른다. 아래 이전 구현·nodiscard 적용 기록은 전환 전 상태다.
+최신 사용자 결정으로 빌드 설정은 C++17을 유지하되 직접 작성하는 코드는 C++11 범위로 제한하고 기존 코드도 전환한다. 백엔드 세션이 string_view·filesystem·nodiscard·가변 string::data 사용 등을 정리 완료했다. NetAddress와 Logger의 문자열 입력은 현재 String을 사용하며 Logger의 const char* 경로도 유지한다. 로거 파일 경로는 UTF-8 String으로 받고 내부 Windows UTF-16·절대 경로 변환과 SHCreateDirectoryExW/GetFileAttributesW/_wfsopen으로 처리한다. shell32 링크와 PCH Shell 헤더를 추가했으며 경로 길이 제한은 Backend/README.md를 따른다. 아래 이전 구현·nodiscard 적용 기록은 전환 전 상태다.
 
 백엔드 기반을 먼저 검증한 뒤 UE를 연동한다. 사용자가 백엔드 기본 템플릿 구현을 명시적으로 요청하여 `build/backend-template` 브랜치에 최소 빌드·실행 기반을 구성했다. 별도 코드 리뷰·QA 요청이나 다음 네트워크 기능 구현으로 범위를 확대하지 않는다.
 
@@ -107,7 +127,7 @@ AddSession/RemoveSession 실패 세션은 폐기하고 풀에 반환하지 않�
 
 - 사용자 요청으로 `Core/NetAddress.h·cpp`와 `SocketUtils.h·cpp`를 추가했다. NetAddress는 IPv4 숫자 주소·포트 설정/조회·sockaddr_in 변환을 지원하며 기본은 0.0.0.0:0, 설정 실패 시 기존 주소를 보존한다. DNS·IPv6는 미지원이다. SocketUtils는 IPv4 TCP overlapped·상속 금지 소켓 생성, TCP_NODELAY·주소 독점·송수신 버퍼 설정, Bind·Listen·GetLocalAddress·CloseSocket을 제공한다. 열린 출력 핸들 덮어쓰기를 거부하며 닫기 성공 시 INVALID_SOCKET으로 복원하고 반복 종료는 성공 처리한다. 소켓 소유권은 호출자에게 있고 소켓 정리 후 WinsockRuntime을 종료한다. 네트워크 오류는 SC_NET_ 항목으로 구분한다. 제품 진입점은 여전히 초기화 후 종료하며 IOCP 완료 큐 기반은 아래 별도 구현 사항을 따르며 실제 제품 연결 흐름은 미구현이다.
 
-- 사용자 요청으로 `Core/Container.h`에 Array·Vector·List·Map·Set·Deque·Queue·Stack·PriorityQueue·HashMap·HashSet·String을 추가하고 CMake·PCH·README에 연결했다. 표준 할당자를 사용하며 Array 크기는 std::size_t, String은 기존 UTF-8 규칙의 std::string이다. 비교자·해시·기반 컨테이너 인자를 지원한다. 커스텀 Allocator·wchar_t String은 도입하지 않았고 자동 동기화·인코딩 변환은 제공하지 않는다. 백엔드 보고 기준 Debug·Release 빌드와 기존 CTest 각 3/3 및 diff 공백 검사를 통과했다. PM은 헤더·연결 문서를 대조했고 빌드·실행은 재수행하지 않았다. 새 테스트·F5·별도 리뷰·QA·커밋은 미수행이다.
+- 사용자 요청으로 `Core/Container.h`에 Array·Vector·List·Map·Set·Deque·Queue·Stack·PriorityQueue·HashMap·HashSet·String을 추가하고 CMake·PCH·README에 연결했다. 최초 추가 시 표준 할당자를 사용했고 String은 std::string이었다. 현재 동적 컨테이너 할당자와 String 타입은 위 2026-11-21 항목을 따른다. Array 크기는 std::size_t다. 비교자·해시·기반 컨테이너 인자를 지원한다. 당시 커스텀 Allocator는 미도입이었으며 wchar_t String은 도입하지 않았고 자동 동기화·인코딩 변환은 제공하지 않는다. 백엔드 보고 기준 Debug·Release 빌드와 기존 CTest 각 3/3 및 diff 공백 검사를 통과했다. PM은 헤더·연결 문서를 대조했고 빌드·실행은 재수행하지 않았다. 새 테스트·F5·별도 리뷰·QA·커밋은 미수행이다.
 
 - 사용자 제공 참고에 따라 `Types.h`에 표준 스레드 별칭 `Atomic<T>`·`Mutex`·`CondVar`·`UniqueLock`·`LockGuard`를 추가했다. atomic·condition_variable·mutex 헤더를 직접 포함한다. BYTE는 Windows 타입을 유지하며 미구현 클래스의 Ref 선언·USING_SHARED_PTR와 축소 캐스팅 size/len 매크로는 도입하지 않았다. 백엔드 보고 기준 이 추가 후 Debug·Release 빌드와 기존 CTest 각 3/3이 통과했다. PM은 타입 헤더 제공 목록을 확인했고 빌드·실행은 재수행하지 않았다. 새 테스트·F5·별도 리뷰·QA·커밋은 미수행이다.
 
