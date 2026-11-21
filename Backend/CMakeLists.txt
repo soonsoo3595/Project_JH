@@ -15,6 +15,12 @@ target_compile_definitions(jh_backend_options INTERFACE WIN32_LEAN_AND_MEAN NOMI
 target_compile_options(jh_backend_options INTERFACE /W4 /permissive- /utf-8)
 
 add_library(jh_backend_core STATIC
+    Core/Allocator.cpp
+    Core/Allocator.h
+    Core/Memory.cpp
+    Core/Memory.h
+    Core/MemoryPool.cpp
+    Core/MemoryPool.h
     Core/Types.h
     Core/Container.h
     Core/IocpCore.cpp
@@ -60,6 +66,24 @@ endforeach()
 include(CTest)
 if(BUILD_TESTING)
     # 로컬 테스트 소스는 Git에 포함하지 않는다.
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/AllocationIntegrationTests.cpp")
+        add_executable(jh_backend_allocation_integration_tests Tests/AllocationIntegrationTests.cpp)
+        target_link_libraries(jh_backend_allocation_integration_tests PRIVATE jh_backend_core)
+        add_test(NAME backend_allocation_integration COMMAND jh_backend_allocation_integration_tests)
+        set_tests_properties(backend_allocation_integration PROPERTIES TIMEOUT 30)
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/ContainerAllocatorTests.cpp")
+        add_executable(jh_backend_container_tests Tests/ContainerAllocatorTests.cpp)
+        target_link_libraries(jh_backend_container_tests PRIVATE jh_backend_core)
+        add_test(NAME backend_container_allocator COMMAND jh_backend_container_tests)
+        set_tests_properties(backend_container_allocator PROPERTIES TIMEOUT 60)
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/MemoryTests.cpp")
+        add_executable(jh_backend_memory_tests Tests/MemoryTests.cpp)
+        target_link_libraries(jh_backend_memory_tests PRIVATE jh_backend_core)
+        add_test(NAME backend_memory COMMAND jh_backend_memory_tests)
+        set_tests_properties(backend_memory PROPERTIES TIMEOUT 60)
+    endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/ServiceCapacityTests.cpp")
         add_executable(jh_backend_service_capacity_tests Tests/ServiceCapacityTests.cpp)
         target_link_libraries(jh_backend_service_capacity_tests PRIVATE jh_backend_core)

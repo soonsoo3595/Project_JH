@@ -5,6 +5,7 @@
 #include "Core/IocpEvent.h"
 #include "Core/Session.h"
 #include "Core/Logger.h"
+#include "Core/Memory.h"
 
 Listener::~Listener()
 {
@@ -13,6 +14,11 @@ Listener::~Listener()
 	{
 		const int nativeError = ::WSAGetLastError();
 		LOG_ERROR("리스너 소켓 해제 실패: %s (Winsock 오류: %d)", GetStatusMessage(result), nativeError);
+	}
+	// 진행 중인 Accept는 Owner로 리스너를 유지하므로 완료 처리 후에 여기로 온다.
+	for (AcceptEvent* acceptEvent : _acceptEvents)
+	{
+		Xdelete(acceptEvent);
 	}
 }
 
@@ -65,14 +71,7 @@ StatusCode Listener::Start(shared_ptr<ServerService> service)
 
 	for (int i = 0; i < maxSessionCount; ++i)
 	{
-		// TODO : AcceptEvent 생성 실패 시 어떻게 처리할지
-		// maxSessionCount만큼 생성을 반드시 해야 하는지, 실패 시 바로 종료할지, 아니면 일부만 생성하고 계속 진행할지
-		AcceptEvent* acceptEvent = new AcceptEvent();
-		if (acceptEvent == nullptr)
-		{
-
-		}
-
+		AcceptEvent* acceptEvent = Xnew<AcceptEvent>();
 		_acceptEvents.push_back(acceptEvent);
 		RegisterAccept(acceptEvent);
 	}

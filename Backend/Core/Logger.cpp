@@ -48,7 +48,7 @@ static const char* GetLevelName(LogLevel level)
 	}
 }
 
-static bool FormatLogMessage(const char* format, std::va_list arguments, OUT std::string& message)
+static bool FormatLogMessage(const char* format, std::va_list arguments, OUT String& message)
 {
 	std::va_list sizeArguments;
 	va_copy(sizeArguments, arguments);
@@ -68,11 +68,11 @@ static bool FormatLogMessage(const char* format, std::va_list arguments, OUT std
 	return true;
 }
 
-static std::string MakeRecord(LogLevel level, const char* functionName, const std::string& message)
+static String MakeRecord(LogLevel level, const char* functionName, const String& message)
 {
 	SYSTEMTIME time{};
 	GetLocalTime(&time);
-	std::ostringstream stream;
+	std::basic_ostringstream<char, std::char_traits<char>, StlAllocator<char>> stream;
 	stream.imbue(std::locale::classic());
 	stream << std::setfill('0') << '['
 		<< std::setw(4) << time.wYear << '-'
@@ -91,7 +91,7 @@ static std::string MakeRecord(LogLevel level, const char* functionName, const st
 	return stream.str();
 }
 
-static void WriteConsoleRecord(LogLevel level, const std::string& record)
+static void WriteConsoleRecord(LogLevel level, const String& record)
 {
 	const DWORD streamId = level >= LogLevel::Error ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE;
 	const HANDLE handle = GetStdHandle(streamId);
@@ -111,7 +111,7 @@ static void WriteConsoleRecord(LogLevel level, const std::string& record)
 		{
 			return;
 		}
-		std::wstring wideRecord(static_cast<std::size_t>(characterCount), L'\0');
+		WString wideRecord(static_cast<std::size_t>(characterCount), L'\0');
 		if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, record.data(), byteCount,
 			&wideRecord[0], characterCount) != characterCount)
 		{
@@ -163,10 +163,10 @@ void Logger::FileCloser::operator()(std::FILE* file) const noexcept
 }
 
 // 파일 경로는 UTF-8로 받고 Windows API 경계에서만 변환한다.
-static StatusCode PrepareLogFilePath(const std::string& path, OUT std::wstring& fullPath)
+static StatusCode PrepareLogFilePath(const String& path, OUT WString& fullPath)
 {
 	if (path.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())
-		|| path.find('\0') != std::string::npos)
+		|| path.find('\0') != String::npos)
 	{
 		return StatusCode::SC_LOG_FILE_OPEN_FAILED;
 	}
@@ -176,7 +176,7 @@ static StatusCode PrepareLogFilePath(const std::string& path, OUT std::wstring& 
 	{
 		return StatusCode::SC_LOG_FILE_OPEN_FAILED;
 	}
-	std::wstring widePath(static_cast<std::size_t>(length), L'\0');
+	WString widePath(static_cast<std::size_t>(length), L'\0');
 	if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(),
 		static_cast<int>(path.size()), &widePath[0], length) != length)
 	{
@@ -187,7 +187,7 @@ static StatusCode PrepareLogFilePath(const std::string& path, OUT std::wstring& 
 	{
 		return StatusCode::SC_LOG_FILE_OPEN_FAILED;
 	}
-	std::vector<wchar_t> buffer(capacity);
+	Vector<wchar_t> buffer(capacity);
 	const DWORD written = GetFullPathNameW(widePath.c_str(), capacity, buffer.data(), nullptr);
 	if (written == 0 || written >= capacity)
 	{
@@ -195,10 +195,10 @@ static StatusCode PrepareLogFilePath(const std::string& path, OUT std::wstring& 
 	}
 	fullPath.assign(buffer.data(), written);
 	const std::size_t separator = fullPath.find_last_of(L'\\');
-	if (separator != std::wstring::npos)
+	if (separator != WString::npos)
 	{
 		const std::size_t parentLength = separator == 2 && fullPath[1] == L':' ? 3 : separator;
-		const std::wstring parent = fullPath.substr(0, parentLength);
+		const WString parent = fullPath.substr(0, parentLength);
 		const int result = SHCreateDirectoryExW(nullptr, parent.c_str(), nullptr);
 		if (result != ERROR_SUCCESS && result != ERROR_ALREADY_EXISTS && result != ERROR_FILE_EXISTS)
 		{
@@ -214,7 +214,7 @@ static StatusCode PrepareLogFilePath(const std::string& path, OUT std::wstring& 
 }
 
 StatusCode Logger::Init(LogOutput output, LogLevel minimumLevel,
-	const std::string& filePath)
+	const String& filePath)
 {
 	if (output != LogOutput::Console && output != LogOutput::File && output != LogOutput::Both)
 	{
@@ -231,7 +231,7 @@ StatusCode Logger::Init(LogOutput output, LogLevel minimumLevel,
 		{
 			return StatusCode::SC_LOG_EMPTY_FILE_PATH;
 		}
-		std::wstring nativePath;
+		WString nativePath;
 		const StatusCode pathResult = PrepareLogFilePath(filePath, nativePath);
 		if (pathResult != StatusCode::SC_SUCCESS)
 		{
@@ -260,7 +260,7 @@ void Logger::SetMinimumLevel(LogLevel minimumLevel)
 	_minimumLevel = minimumLevel;
 }
 
-void Logger::Log(LogLevel level, const std::string& message, const char* functionName)
+void Logger::Log(LogLevel level, const String& message, const char* functionName)
 {
 	if (GetLevelName(level) == nullptr)
 	{
@@ -285,7 +285,7 @@ void Logger::Write(LogLevel level, const char* functionName, const char* format,
 	{
 		return;
 	}
-	std::string message;
+	String message;
 	std::va_list arguments;
 	va_start(arguments, format);
 	const LogArgumentScope argumentScope(arguments);
@@ -296,9 +296,9 @@ void Logger::Write(LogLevel level, const char* functionName, const char* format,
 	WriteRecord(level, functionName, message);
 }
 
-void Logger::WriteRecord(LogLevel level, const char* functionName, const std::string& message)
+void Logger::WriteRecord(LogLevel level, const char* functionName, const String& message)
 {
-	const std::string record = MakeRecord(level, functionName, message);
+	const String record = MakeRecord(level, functionName, message);
 	if (record.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
 	{
 		return;
