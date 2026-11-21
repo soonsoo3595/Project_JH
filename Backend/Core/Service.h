@@ -20,7 +20,7 @@ using SessionFactory = std::function<SessionRef(void)>;
 class Service : public std::enable_shared_from_this<Service>
 {
 public:
-	Service(ServiceType type, NetAddress address, int32 maxSessionCount = 1);
+	Service(ServiceType type, NetAddress address, SessionFactory factory, int32 maxSessionCount = 1);
 	virtual ~Service() = default;
 
 	Service(const Service&) = delete;
@@ -59,7 +59,7 @@ protected:
 class ServerService : public Service
 {
 public:
-	ServerService(NetAddress targetAddress, int32 maxSessionCount = 1);
+	ServerService(NetAddress targetAddress, SessionFactory factory, int32 maxSessionCount = 1);
 
 	virtual StatusCode Start() override;
 	virtual StatusCode Stop() override;
@@ -71,7 +71,7 @@ private:
 class ClientService : public Service
 {
 public:
-	ClientService(NetAddress targetAddress, int32 maxSessionCount = 1);
+	ClientService(NetAddress targetAddress, SessionFactory factory, int32 maxSessionCount = 1);
 
 	virtual StatusCode Start() override;
 };

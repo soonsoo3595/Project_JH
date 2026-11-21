@@ -4,18 +4,15 @@
 #include "Core/Session.h"
 #include "Core/Listener.h"
 #include "Core/Logger.h"
+#include "Core/Memory.h"
 
-Service::Service(ServiceType type, NetAddress address, int32 maxSessionCount) 
-	: _type(type), _address(address), _maxSessionCount(maxSessionCount)
+Service::Service(ServiceType type, NetAddress address, SessionFactory factory, int32 maxSessionCount)
+	: _type(type), _address(address), _sessionFactory(std::move(factory)), _maxSessionCount(maxSessionCount)
 {
 	assert(_maxSessionCount > 0);
 	_sessions.reserve(static_cast<std::size_t>(_maxSessionCount));
 
-	_iocpCore = std::make_shared<IocpCore>();
-	_sessionFactory = []() -> SessionRef
-		{
-			return std::make_shared<Session>();
-		};
+	_iocpCore = MakeShared<IocpCore>();
 }
 
 StatusCode Service::Start()
@@ -137,8 +134,8 @@ StatusCode Service::RemoveSession(SessionRef session)
 	return StatusCode::SC_SUCCESS;
 }
 
-ServerService::ServerService(NetAddress targetAddress, int32 maxSessionCount)
-	: Service(ServiceType::Server, targetAddress, maxSessionCount)
+ServerService::ServerService(NetAddress targetAddress, SessionFactory factory, int32 maxSessionCount)
+	: Service(ServiceType::Server, targetAddress, std::move(factory), maxSessionCount)
 {
 }
 
@@ -150,7 +147,7 @@ StatusCode ServerService::Start()
 		return result;
 	}
 	
-	_listener = std::make_shared<Listener>();
+	_listener = MakeShared<Listener>();
 
 	const StatusCode listenerResult = _listener->Start(static_pointer_cast<ServerService>(shared_from_this()));
 	if (listenerResult != StatusCode::SC_SUCCESS)
@@ -182,8 +179,8 @@ StatusCode ServerService::Stop()
 	return result;
 }
 
-ClientService::ClientService(NetAddress targetAddress, int32 maxSessionCount)
-	: Service(ServiceType::Client, targetAddress, maxSessionCount)
+ClientService::ClientService(NetAddress targetAddress, SessionFactory factory, int32 maxSessionCount)
+	: Service(ServiceType::Client, targetAddress, std::move(factory), maxSessionCount)
 {
 }
 
