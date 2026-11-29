@@ -194,4 +194,35 @@ IOCP·세션 수명·종료 절차를 설계하고, 이후 프레이밍·메시�
 
 `SocketUtils::SetUpdateAcceptSocket(socket, listenSocket)`은 AcceptEx 성공 완료 후 SO_UPDATE_ACCEPT_CONTEXT를 반영하고 StatusCode를 반환한다. Listener는 세션 등록 전에 호출하며 실패 시 로그를 남기고 수락 세션 참조를 해제한 뒤 기존 재요청 경로로 진행한다. LINGER 설정은 추가하지 않았다. 로컬 검사에서 별도 버퍼·OVERLAPPED를 사용하는 실제 루프백 AcceptEx 완료 후 컨텍스트 갱신과 getpeername 상대 주소 조회를 확인했으며, 이는 작성 중인 제품 Listener 전체 흐름의 검증과 구분한다.
 
-`SendBuffer`는 생성 시 고정 용량의 Vector<BYTE>를 확보한다. GetWritePos()/GetFreeSize()로 쓰기 영역을 확인한 뒤 데이터를 작성하고 OnWrite()로 실제 작성 크기를 반영한다. 음수는 SC_BUFFER_INVALID_SIZE, 남은 공간 초과는 SC_BUFFER_INSUFFICIENT_SPACE이며 실패 시 위치·크기는 유지하고 0바이트는 성공한다. GetData()/GetDataSize()는 송신할 데이터의 시작 주소·크기다. 요청 전에 작성 범위를 지켜야 하며 OnWrite()는 이미 발생한 메모리 초과 쓰기를 복구하지 않는다. SendBufferRef는 shared_ptr 별칭이다. 송신 완료까지 참조를 유지하고 요청 후 데이터 수정·객체 대입을 하지 않는다. 실제 WSASend·부분 송신·세션 큐 연동과 청크·TLS 최적화는 아직 구현하지 않았다.
+`Core/SendBuffer.h`의 SendBuffer·SendBufferChunk·SendBufferManager는 [이전 프로젝트](https://github.com/soonsoo3595/Iocp_Server_MatchMaking/blob/master/ServerCore/SendBuffer.cpp)의 청크/TLS 구조를 현재 메모리 정책에 맞춰 이식했다. GSendBufferManager->Open(size)로 1~6000바이트를 예약한다. 스레드마다 LSendBufferChunk에 6000바이트 청크 하나를 보관하고, Close한 실제 작성 크기만큼 앞에서부터 소비한다. 청크가 부족하면 TLS 참조를 반납하고 풀에서 다른 청크를 받는다. 청크 풀은 비어 있을 때만 새로 할당하며 마지막 버퍼와 TLS 참조가 사라진 청크만 재사용한다. 잠금은 풀에서 청크를 가져오거나 반납할 때만 사용한다.
+
+GetWritePos()/GetFreeSize()로 범위를 확인해 작성한 뒤 OnWrite(bytes)를 호출하고 Close()로 완료하거나, 직접 작성 후 Close(totalBytes)를 호출한다. Open·작성·Close는 같은 생산 스레드에서 수행하며 이전 버퍼를 Close하기 전 같은 TLS에서 다음 버퍼를 Open하지 않는다. Close 후 다른 스레드로 전달하며 송신 완료까지 SendBufferRef를 유지한다. Close 전 버퍼를 버리면 소멸자가 예약을 취소하므로 해당 해제 역시 생산 스레드에서 한다. 음수·공간 초과는 기존 상태 코드를 반환하며 완료 후 OnWrite/Close는 SC_BUFFER_ALREADY_CLOSED, GetWritePos는 CORE_ASSERT로 차단한다. 원시 포인터를 저장해 두고 완료 후 수정하지 않는다. OnWrite/Close는 이미 발생한 범위 밖 쓰기를 복구하지 않는다.
+
+SendBufferManager는 CoreGlobal이 멤버로 소유하고 GSendBufferManager로 접근한다. 선언 순서는 Memory → Logger → DeadLockProfiler → SendBufferManager → ThreadManager여서 메모리가 가장 먼저 생성되고 마지막에 소멸한다. GMemory는 이 Memory를 가리키며 매니저의 강제 선행 초기화 호출은 제거했다. 매니저가 USE_LOCK과 Vector<SendBufferChunk*>를 직접 보관하며 캐시 Pop/Push는 WRITE_LOCK으로 보호한다. 마지막 청크 참조가 해제되면 삭제자가 매니저의 Push로 반환한다. 캐시는 청크를 소유하고 소멸자에서 Xdelete로 해제하며 공유 포인터 재반납은 발생하지 않는다. 모든 SendBuffer·TLS 청크 참조를 반환하고 워커를 합류한 뒤 매니저를 소멸해야 한다. 매니저 소멸 이후 반환은 지원하지 않는다. ThreadManager::DestroyTLS는 LSendBufferChunk를 reset하고 일반 스레드의 TLS는 스레드 종료 시 자동 해제된다. 모든 버퍼와 워커는 공통 Memory 소멸 전에 정리해야 한다. 청크 객체·SendBuffer 객체·풀 컨테이너는 공통 Allocator 정책을 사용한다. 사용자 요청으로 청크 shared_ptr의 제어 블록은 원본처럼 표준 할당자를 사용하며 Pop에서 별도 StlAllocator를 지정하지 않는다. MakeShared/ObjectPool의 제어 블록 정책은 이번 변경 범위가 아니다.
+
+```cpp
+SendBufferRef buffer = GSendBufferManager->Open(128);
+// buffer->GetWritePos()에 최대 128바이트를 작성한다.
+const StatusCode result = buffer->Close(actualWriteSize);
+// 성공 시에만 송신 큐에 보관하고 송신 완료까지 참조를 유지한다.
+```
+
+2026-11-23 매니저 캐시 직접 소유 변경 후 Debug·Release 전체 빌드·CTest 각 9/9 통과. 작성/취소·청크 경계·부분 작성 공간 회수·기존 데이터 보존·재사용·8스레드 TLS/타 스레드 반납·반납 후 매니저 소멸·종료 메모리 회수를 확인했다. 매니저보다 오래 사는 버퍼 검사는 이전 계약의 이력이며 현재는 적용하지 않는다. 실제 WSASend·부분 송신·세션 큐 연동과 속도/메모리 성능 비교는 아직 수행하지 않았다. 이전 단순 버퍼 구현은 Git 이력에 있으며 추후 동일 부하로 비교한다.
+
+## 객체 풀
+
+`Core/ObjectPool.h`는 [이전 프로젝트 ObjectPool](https://github.com/soonsoo3595/Iocp_Server_MatchMaking/blob/master/ServerCore/ObjectPool.h)을 현재 정책에 맞춰 이식한 헤더 전용 템플릿이다. `ObjectPool<T>::Pop(args...)`은 타입 전용 MemoryPool 블록에 생성자를 실행하고 `Push(ptr)`는 소멸자를 실행한 뒤 블록을 반납한다. 객체의 이전 상태는 보존하지 않는다. Pop/Push끼리 사용하며 new/delete·Xnew/Xdelete와 혼용하지 않는다. `MakeShared(args...)`는 마지막 강한 참조 해제 시 Push를 호출하며 제어 블록은 StlAllocator를 사용한다. weak_ptr가 남아 있어도 객체는 이미 소멸·반납되고 해당 weak_ptr로 새 객체를 얻을 수 없다.
+
+현재 PoolAllocator 정책이고 정렬이 MEMORY_ALLOCATION_ALIGNMENT 이하인 타입은 전용 MemoryPool을 사용한다. BaseAllocator·StompAllocator를 선택하거나 과도 정렬 타입이면 Xnew/Xdelete로 공통 정책을 따른다. 기존 _STOMP 매크로는 다시 도입하지 않았다. 생성자가 예외를 전파하면 RAII로 블록을 반환하고 할당 실패는 기존 typed helper처럼 abort한다. 타입별 풀은 최초 사용 시 생성하며 모든 사용자는 풀 소멸 전에 반납해야 한다. 공통 Memory는 CoreGlobal이 소유하며 ObjectPool에서 GetInstance를 강제로 호출하지 않는다.
+
+SendBufferChunk::Open은 `ObjectPool<SendBuffer>::MakeShared(...)`를 사용한다. 송신 데이터 저장 청크 풀/TLS와 SendBuffer 객체의 타입별 풀은 별개다. 청크는 마지막 버퍼/TLS 참조가 없어져야 재사용하며 SendBuffer는 마지막 강한 참조가 없어지면 소멸 후 객체 풀로 반환한다. 새로 얻은 SendBuffer는 작성 크기·완료 여부·청크 참조를 생성자에서 다시 설정한다.
+
+## 송신 버퍼의 잠금·TLS 기반
+
+ThreadManager는 Launch/Join과 내부 스레드 ID의 InitTLS/DestroyTLS를 제공한다. Join·소멸은 관리 대상 워커 밖에서 수행하고 Launch와 동시에 호출하지 않는다. 작업 종료 후 DestroyTLS는 현재 송신 청크를 반납하고 잠금 스택이 비어 있는지 확인한다.
+
+Lock은 읽기·쓰기 잠금과 진단을 제공하며 송신 청크 캐시와 스레드 목록 변경은 WRITE_LOCK으로 보호한다. DeadLockProfiler 내부는 표준 Mutex를 유지해 진단 자체의 재진입을 피한다. TLS의 LLockStack은 LSendBufferChunk보다 먼저 생성되고 나중에 소멸한다. 청크 자동 반환 시에도 잠금 진단을 사용할 수 있어야 한다. 이 부분 커밋은 서비스·로거·세션의 기존 잠금 정책을 바꾸지 않는다.
+
+SendBuffer 생성자와 청크 소유 참조는 현재 사용자 선택에 따라 복사한다. 범용 ObjectPool의 std::forward는 생성 인자 전달을 위해 유지한다. 실제 WSASend·부분 송신·세션 큐 연동과 성능 비교는 미수행이다.
+
+2026-11-30 선별 인덱스를 독립 소스로 내보내 정상 manifest ON으로 구성했다. Debug·Release 전체 빌드와 각 CTest 6/6(송신 버퍼·객체 풀·컨테이너·메모리·HEAD 서버/클라이언트 시작)이 통과했다. 이 결과는 제외된 잡 시스템과 현재 제품 Main의 검증을 의미하지 않는다. 기존 C4100과 검사 정렬 타입의 C4324 경고가 남는다.
