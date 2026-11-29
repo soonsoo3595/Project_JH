@@ -59,7 +59,8 @@ enum class StatusCode : int32
 	// 버퍼
 	SC_BUFFER_INVALID_SIZE,
 	SC_BUFFER_INSUFFICIENT_DATA,
-	SC_BUFFER_INSUFFICIENT_SPACE
+	SC_BUFFER_INSUFFICIENT_SPACE,
+	SC_BUFFER_ALREADY_CLOSED
 };
 
 const char* GetStatusMessage(StatusCode code) noexcept;

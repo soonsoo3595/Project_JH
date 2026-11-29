@@ -22,12 +22,6 @@ Memory::Memory() : _pools(POOL_COUNT), _poolTable(MAX_ALLOC_SIZE + 1, nullptr)
 	assert(poolIndex == POOL_COUNT);
 }
 
-Memory& Memory::GetInstance()
-{
-	static Memory memory;
-	return memory;
-}
-
 void* Memory::Allocate(std::size_t size) noexcept
 {
 	// 헤더를 포함한 전체 크기가 std::size_t 범위를 넘어가면 nullptr을 반환한다.

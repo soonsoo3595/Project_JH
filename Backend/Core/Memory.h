@@ -27,8 +27,6 @@ public:
 	void*				Allocate(std::size_t size) noexcept;
 	void				Release(void* ptr) noexcept;
 
-	static Memory&		GetInstance();
-
 private:
 	// 자체 초기화가 PoolAllocator로 재진입하지 않도록 내부만 표준 할당자를 쓴다.
 	std::vector<std::unique_ptr<MemoryPool>>	_pools;

@@ -58,6 +58,7 @@ const char* GetStatusMessage(StatusCode code) noexcept
 	case StatusCode::SC_BUFFER_INVALID_SIZE: return "잘못된 버퍼 처리 크기";
 	case StatusCode::SC_BUFFER_INSUFFICIENT_DATA: return "버퍼에서 읽을 데이터 부족";
 	case StatusCode::SC_BUFFER_INSUFFICIENT_SPACE: return "버퍼에 쓸 공간 부족";
+	case StatusCode::SC_BUFFER_ALREADY_CLOSED: return "이미 작성이 완료된 송신 버퍼";
 
 	default: return "정의되지 않은 상태 코드";
 	}

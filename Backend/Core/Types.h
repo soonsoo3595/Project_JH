@@ -1,5 +1,7 @@
 ﻿#pragma once
 
+#include "Core/CoreMacro.h"
+
 #include <atomic>
 #include <climits>
 #include <condition_variable>
@@ -45,3 +47,4 @@ using SessionRef		= std::shared_ptr<class Session>;
 using ListenerRef		= std::shared_ptr<class Listener>;
 using ServiceRef		= std::shared_ptr<class Service>;
 using SendBufferRef		= std::shared_ptr<class SendBuffer>;
+using SendBufferChunkRef = std::shared_ptr<class SendBufferChunk>;

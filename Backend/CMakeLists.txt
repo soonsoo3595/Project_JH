@@ -15,6 +15,16 @@ target_compile_definitions(jh_backend_options INTERFACE WIN32_LEAN_AND_MEAN NOMI
 target_compile_options(jh_backend_options INTERFACE /W4 /permissive- /utf-8)
 
 add_library(jh_backend_core STATIC
+    Core/Lock.h
+    Core/Lock.cpp
+    Core/DeadLockProfiler.h
+    Core/DeadLockProfiler.cpp
+    Core/ObjectPool.h
+    Core/CoreMacro.h
+    Core/CoreTLS.cpp
+    Core/CoreTLS.h
+    Core/ThreadManager.cpp
+    Core/ThreadManager.h
     Core/Allocator.cpp
     Core/Allocator.h
     Core/Memory.cpp
@@ -65,6 +75,18 @@ endforeach()
 
 include(CTest)
 if(BUILD_TESTING)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/ObjectPoolTests.cpp")
+        add_executable(jh_backend_object_pool_tests Tests/ObjectPoolTests.cpp)
+        target_link_libraries(jh_backend_object_pool_tests PRIVATE jh_backend_core)
+        add_test(NAME backend_object_pool COMMAND jh_backend_object_pool_tests)
+        set_tests_properties(backend_object_pool PROPERTIES TIMEOUT 60)
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/SendBufferTests.cpp")
+        add_executable(jh_backend_send_buffer_tests Tests/SendBufferTests.cpp)
+        target_link_libraries(jh_backend_send_buffer_tests PRIVATE jh_backend_core)
+        add_test(NAME backend_send_buffer COMMAND jh_backend_send_buffer_tests)
+        set_tests_properties(backend_send_buffer PROPERTIES TIMEOUT 60)
+    endif()
     # 로컬 테스트 소스는 Git에 포함하지 않는다.
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/AllocationIntegrationTests.cpp")
         add_executable(jh_backend_allocation_integration_tests Tests/AllocationIntegrationTests.cpp)

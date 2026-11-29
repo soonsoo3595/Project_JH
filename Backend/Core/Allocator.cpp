@@ -1,6 +1,7 @@
 ﻿#include "Core/Allocator.h"
 
 #include "Core/Memory.h"
+#include "Core/CoreGlobal.h"
 
 #include <cassert>
 #include <malloc.h>
@@ -101,7 +102,7 @@ void* PoolAllocator::Alloc(std::size_t size, std::size_t alignment)
 	{
 		return ::_aligned_malloc(size == 0 ? 1 : size, alignment);
 	}
-	return Memory::GetInstance().Allocate(size);
+	return GMemory->Allocate(size);
 }
 
 void PoolAllocator::Release(void* ptr, std::size_t alignment) noexcept
@@ -112,5 +113,5 @@ void PoolAllocator::Release(void* ptr, std::size_t alignment) noexcept
 		return;
 	}
 
-	Memory::GetInstance().Release(ptr);
+	GMemory->Release(ptr);
 }
