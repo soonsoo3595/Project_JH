@@ -5,6 +5,8 @@
 #include "Core/SendBuffer.h"
 #include "Core/Memory.h"
 #include "Core/DeadLockProfiler.h"
+#include "Core/GlobalQueue.h"
+#include "Core/JobTimer.h"
 
 // 공통 객체의 소유권과 생성·소멸 순서는 이 클래스에서 관리한다.
 class CoreGlobal final
@@ -40,6 +42,8 @@ public:
 	}
 
 	DeadLockProfiler& GetDeadLockProfiler() noexcept { return _deadLockProfiler; }
+	GlobalQueue& GetGlobalQueue() noexcept { return _globalQueue; }
+	JobTimer& GetJobTimer() noexcept { return _jobTimer; }
 
 private:
 	// 멤버는 선언 순서대로 생성되고 역순으로 소멸한다.
@@ -47,6 +51,8 @@ private:
 	Logger				_logger;
 	DeadLockProfiler	_deadLockProfiler;
 	SendBufferManager	_sendBufferManager;
+	GlobalQueue			_globalQueue;
+	JobTimer			_jobTimer;
 	ThreadManager		_threadManager;
 };
 
@@ -58,5 +64,7 @@ Memory* const				GMemory = CoreGlobal::GetMemory(coreGlobal);
 Logger* const				GLogger = &coreGlobal.GetLogger();
 ThreadManager* const		GThreadManager = &coreGlobal.GetThreadManager();
 SendBufferManager* const	GSendBufferManager = &coreGlobal.GetSendBufferManager();
-DeadLockProfiler* const GDeadLockProfiler = &coreGlobal.GetDeadLockProfiler();
+DeadLockProfiler* const		GDeadLockProfiler = &coreGlobal.GetDeadLockProfiler();
+GlobalQueue* const			GGlobalQueue = &coreGlobal.GetGlobalQueue();
+JobTimer* const				GJobTimer = &coreGlobal.GetJobTimer();
 

@@ -19,19 +19,28 @@ add_library(jh_backend_core STATIC
     Core/Lock.cpp
     Core/DeadLockProfiler.h
     Core/DeadLockProfiler.cpp
-    Core/ObjectPool.h
-    Core/CoreMacro.h
-    Core/CoreTLS.cpp
-    Core/CoreTLS.h
-    Core/ThreadManager.cpp
-    Core/ThreadManager.h
+    Core/LockQueue.h
+    Core/GlobalQueue.h
+    Core/GlobalQueue.cpp
+    Core/Job.h
+    Core/Job.cpp
+    Core/JobQueue.h
+    Core/JobQueue.cpp
+    Core/JobTimer.h
+    Core/JobTimer.cpp
     Core/Allocator.cpp
     Core/Allocator.h
     Core/Memory.cpp
     Core/Memory.h
     Core/MemoryPool.cpp
     Core/MemoryPool.h
+    Core/ObjectPool.h
     Core/Types.h
+    Core/CoreMacro.h
+    Core/CoreTLS.cpp
+    Core/CoreTLS.h
+    Core/ThreadManager.cpp
+    Core/ThreadManager.h
     Core/Container.h
     Core/IocpCore.cpp
     Core/IocpCore.h
@@ -75,19 +84,38 @@ endforeach()
 
 include(CTest)
 if(BUILD_TESTING)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/JobSystemTests.cpp")
+        add_executable(jh_backend_job_tests Tests/JobSystemTests.cpp)
+        target_link_libraries(jh_backend_job_tests PRIVATE jh_backend_core)
+        add_test(NAME backend_job_system COMMAND jh_backend_job_tests)
+        set_tests_properties(backend_job_system PROPERTIES TIMEOUT 30)
+    endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/ObjectPoolTests.cpp")
         add_executable(jh_backend_object_pool_tests Tests/ObjectPoolTests.cpp)
         target_link_libraries(jh_backend_object_pool_tests PRIVATE jh_backend_core)
         add_test(NAME backend_object_pool COMMAND jh_backend_object_pool_tests)
-        set_tests_properties(backend_object_pool PROPERTIES TIMEOUT 60)
+        set_tests_properties(backend_object_pool PROPERTIES TIMEOUT 30)
     endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/SendBufferTests.cpp")
         add_executable(jh_backend_send_buffer_tests Tests/SendBufferTests.cpp)
         target_link_libraries(jh_backend_send_buffer_tests PRIVATE jh_backend_core)
         add_test(NAME backend_send_buffer COMMAND jh_backend_send_buffer_tests)
-        set_tests_properties(backend_send_buffer PROPERTIES TIMEOUT 60)
+        set_tests_properties(backend_send_buffer PROPERTIES TIMEOUT 30)
     endif()
     # 로컬 테스트 소스는 Git에 포함하지 않는다.
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/CoreMacroTests.cpp")
+        add_executable(jh_backend_macro_tests Tests/CoreMacroTests.cpp)
+        target_link_libraries(jh_backend_macro_tests PRIVATE jh_backend_options)
+        target_include_directories(jh_backend_macro_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+        add_test(NAME backend_core_macro COMMAND jh_backend_macro_tests)
+        set_tests_properties(backend_core_macro PROPERTIES TIMEOUT 10)
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/ThreadManagerTests.cpp")
+        add_executable(jh_backend_thread_tests Tests/ThreadManagerTests.cpp)
+        target_link_libraries(jh_backend_thread_tests PRIVATE jh_backend_core)
+        add_test(NAME backend_thread_manager COMMAND jh_backend_thread_tests)
+        set_tests_properties(backend_thread_manager PROPERTIES TIMEOUT 15)
+    endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/AllocationIntegrationTests.cpp")
         add_executable(jh_backend_allocation_integration_tests Tests/AllocationIntegrationTests.cpp)
         target_link_libraries(jh_backend_allocation_integration_tests PRIVATE jh_backend_core)
@@ -137,9 +165,5 @@ if(BUILD_TESTING)
         add_test(NAME backend_logger COMMAND jh_backend_logger_tests)
         set_tests_properties(backend_logger PROPERTIES TIMEOUT 30)
     endif()
-    add_test(NAME backend_server_startup COMMAND jh_backend_server)
-    add_test(NAME backend_test_client_startup COMMAND jh_backend_test_client)
-    set_tests_properties(backend_server_startup backend_test_client_startup
-        PROPERTIES TIMEOUT 10
-    )
+    # 서버·클라이언트는 상시 Dispatch 루프를 실행하므로 단순 종료 검사를 등록하지 않는다.
 endif()
