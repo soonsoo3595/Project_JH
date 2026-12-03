@@ -2,6 +2,9 @@
 .vs/
 .idea/
 
+# Windows 바로 가기
+*.lnk
+
 # Unreal generated files and caches
 Binaries/
 Intermediate/

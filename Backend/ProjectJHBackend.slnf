@@ -1,0 +1,10 @@
+{
+  "solution": {
+    "path": "out\\build\\windows-vs2026\\ProjectJHBackend.slnx",
+    "projects": [
+      "jh_backend_core.vcxproj",
+      "jh_backend_server.vcxproj",
+      "jh_backend_test_client.vcxproj"
+    ]
+  }
+}
