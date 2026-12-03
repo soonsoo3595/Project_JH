@@ -1,11 +1,83 @@
 # Project JH 현재 상태
 
-최종 갱신: 2026-11-21 (Asia/Seoul)
+최종 갱신: 2026-12-04 (Asia/Seoul)
 상태 관리: 현재 PM 채팅
 
 ## 현재 단계
 
-2026-11-21 후속 사용자 명시 요청으로 SessionFactory를 서비스 생성자에 필수 주입한다. Service(type, address, factory, maxSessionCount), ServerService/ClientService(address, factory, maxSessionCount) 형태이며 내부 고정 Session 팩토리는 제거했다. 팩토리는 std::move로 전달·보관하고 빈 팩토리의 Start/CreateSession 오류 검사는 유지한다. IOCP 코어는 기존처럼 서비스 내부에서 생성한다. Service.h/cpp·README와 로컬 검사 fixture를 갱신했다. 백엔드 보고 기준 이번 변경의 Debug/Release 전체 빌드·CTest 각 7/7 통과이며 실제 연결 검사에서 서버·클라이언트의 서로 다른 파생 Session 타입과 빈 팩토리의 전용 상태 반환을 확인했다. 별도 SocketReuse fixture는 호출 인자만 수정하고 독립 재실행은 하지 않았다. 제품 Main의 서비스 호출은 아직 없어 변경하지 않았고 커밋은 미수행이다. PM은 생성자 선언·팩토리 보관을 대조했으며 빌드·실행은 재수행하지 않았다.
+2026-12-04 후속 사용자 명시 승인으로 JobQueue::Execute의 keepAlive 한 줄을 복원하고 두 Main의 작업 큐·타이머를 연결했다. Push에는 수명 유지 참조를 추가하지 않았다. 워커는 Dispatch(10ms) → 타임아웃 정상 처리 → DistributeReservedJobs → LEndTickCount=현재+10ms → DoGlobalQueueWork 순서로 실행한다. 아래 수명 문제·Main 미연결에 따른 보류 기록은 수정 전 이력이며 해당 차단 문제는 재검증으로 해소했다.
+
+백엔드 보고 기준 최종 Debug/Release 전체 빌드·등록 CTest 각 10/10과 별도 --release-owner 수명 검사 두 구성의 정상 종료가 통과했다. 실제 두 Main.cpp의 DoWorkerThread를 포함한 로컬 별도 검사에서 서버/클라이언트 × Debug/Release 네 조합 모두 빈 IOCP 상태의 pushOnly 작업과 80ms 예약 작업 실행·타임아웃 오류 로그 없음을 확인했다. 무한 루프 검사 프로세스는 강제 종료했으며 제품 정상 종료 검증은 아니다. Listener 재귀/종료 경합·ServiceStop·Recv/Send·정상 종료는 미완료다. 이번 범위는 Recv/Send 이전 기반 체크포인트로 기록하며 백엔드는 기존 사용자 요청에 따라 남은 작업의 분할 커밋·현재 브랜치 origin push를 Git 세션에 요청할 예정이다. 아직 해당 커밋·push 완료 보고는 없다. PM은 수명 유지 참조와 Main 호출 순서를 대조했으며 별도 리뷰·빌드·실행은 재수행하지 않았다.
+
+2026-12-04 사용자 요청에 따른 백엔드 전체 검토에서 JobQueue::Execute의 수명 유지 참조 누락을 차단 문제로 보고했다. 콜백이 마지막 외부 참조를 해제하면 실행 중 큐가 소멸한다. Git 제외 JobSystemTests의 --release-owner 재현에서 Debug/Release 모두 destroyed == false 단정 실패·종료 코드 3을 확인했다. 전체 빌드와 등록 CTest 각 10/10은 통과했으나 별도 수명 경로 검사는 실패했다. 당시 백엔드는 keepAlive 복원 승인을 질문하고 조건부 커밋·push를 보류했다. 이후 승인·수정·재검증 결과는 위 최신 체크포인트 항목을 따른다.
+
+수정 전 제품 Main은 Dispatch만 수행해 작업 실행·예약 배분이 미연결이었다. 이후 연결됐으며 Recv/Send·정상 종료는 미완료다. Listener 재귀 재시도·종료 경합도 기존 보류 사항이다. 위 검토·검증은 백엔드 보고 기준이며 PM은 상태 기록만 갱신하고 별도 코드 리뷰·실행·수정은 수행하지 않았다.
+
+2026-12-01 사용자 요청으로 백엔드가 Core/Server/TestClient 전체 코드와 Assert를 검토·분류했다. 소스 9개에서 CoreMacro 지침·MemoryPool 정렬 static 검사 3개·ObjectPool 크기 합산 static 검사/constexpr s_allocSize·RecvBuffer/SendBuffer 양수 고정 상수 static 검사·ThreadManager 16비트 ID 범위/TLS 종료 상태 runtime 검사·Service::Register 코어 포인터 검사를 반영했다. 두 Main은 필수 주소 설정 호출과 검사, Start 실행과 실패 로그/return 1을 분리했다. maxSessionCount·생성 용량·poolIndex 등 실행값 검사는 유지한다. Listener 재귀 재시도의 스택 소진과 Close/AcceptEx 동시 소켓 접근 위험은 기존 보류 사항으로 남았으며 Stop/Recv/Send/제품 정상 종료는 미완료다.
+
+백엔드 보고 기준 최종 Debug/Release 전체 빌드·CTest 각 10/10이 통과했다. 잘못된 고정 버퍼 상수의 컴파일 실패 C2338, ID 65535 허용·65536에서 두 구성 Assert 종료 코드 3을 확인했다. 제한 환경 Debug 연결 검사 2개 실패 후 로컬 접속 허용 환경에서 전체 검사를 통과했다. 기존 C4100/C4324 경고는 유지한다. 스트레스·성능·제품 정상 종료·별도 정책 빌드·커밋은 이번 미수행이다. PM은 매크로 지침·검사 호출·Main 반환 처리를 대조했으며 별도 코드 리뷰·빌드·실행은 수행하지 않았다.
+
+2026-12-01 사용자 명시 요청으로 ObjectPool을 원본과 비슷하게 단순화했다. PopImpl/PushImpl/GetPool을 제거하고 타입별 정적 s_allocSize/s_pool에서 직접 Pop/Push한다. ObjectPool::MakeShared의 제어 블록은 표준 할당자를 사용한다. 기존 Allocator 정책·과도 정렬 타입의 Xnew/Xdelete 경로와 nullptr Push 처리는 유지한다. 생성 예외용 가드는 제거했으며 풀 경로의 생성자는 예외를 던지지 않아야 한다. 헤더·README에 계약을 명시했다. 아래 함수 지역 static 풀·생성 예외 RAII·ObjectPool 공통 할당자 제어 블록 설명은 이전 구현 이력이다.
+
+백엔드 보고 기준 ObjectPool/SendBuffer/JobSystem 관련 타깃 Debug/Release 빌드·선택 CTest 각 3/3이 통과했다. 기존 검사 타입 패딩 경고 C4324는 유지했다. 이번 전체 검사·성능·별도 정책 빌드·커밋은 미수행이며 기존 미커밋 작업은 보존했다. PM은 ObjectPool 정의와 규약을 대조했으며 빌드·실행은 재수행하지 않았다.
+
+2026-11-26 사용자 명시 요청으로 GlobalQueue/Job/JobQueue/JobTimer/LockQueue/SendBuffer/Service의 std::move 14곳을 복사로 전환했다. 현재 대상은 복사 가능한 shared_ptr·weak_ptr·std::function이며 LockQueue도 현재 JobRef/JobQueueRef를 복사 보관한다. 제품 코드의 직접 std::move 사용은 남지 않았고 범용 인자 전달·unique_ptr 등 이동 전용 타입 지원에 필요한 std::forward는 유지했다. 불필요한 utility include와 README 기준을 정리했다. 백엔드 보고 기준 Debug/Release 전체 빌드·전체 CTest 각 10/10이 통과했고 이동 전용 인자 검사도 유지했다. 성능·제품 Main 별도 실행·커밋은 미수행이다. PM은 move/forward 사용과 기존 팩토리 규약을 대조했으며 빌드·실행은 재수행하지 않았다.
+
+2026-11-25 추가 사용자 요청으로 SendBufferManager::Pop의 SendBufferChunkRef 생성에서 StlAllocator 인자를 제거했다. 원본처럼 청크 shared_ptr 제어 블록은 표준 할당자를 사용한다. 청크의 Xnew 생성·반환 람다·캐시와 다른 MakeShared/ObjectPool 정책은 유지한다. README 예외 설명을 갱신했다. 백엔드 보고 기준 Debug/Release Core·송신 검사 타깃 빌드 및 선택 CTest 각 1/1 통과이며 이번 전체 빌드·전체 CTest·커밋은 미수행이다. PM은 청크 참조 생성 호출을 대조했다.
+
+2026-11-25 사용자 요청으로 Logger/Service/SendBufferManager/ThreadManager/Session의 Mutex 멤버를 USE_LOCK으로 전환했다. 기존 제품 잠금 구간은 상태 변경·파일 출력이므로 WRITE_LOCK을 적용하고 로컬 파생 Service 조회는 READ_LOCK을 사용한다. 불변 getter와 Join 계약은 유지하며 Session은 미사용 잠금 필드만 변경해 송수신 로직은 건드리지 않았다. DeadLockProfiler 내부 Mutex는 자기 진단 재진입을 피하기 위해 유지하고 Types 표준 동기화 별칭도 유지한다. Lock 실패 진단은 Logger 재진입을 막기 위해 stderr 직접 출력으로 변경했다. README에 정책·예외·TLS 순서를 기록했다.
+
+최초 Debug service_capacity 검사 종료 시 SegFault가 발생했고 Release는 통과했다. 백엔드는 TLS LLockStack이 청크보다 먼저 소멸해 청크 반환의 WRITE_LOCK 진단이 소멸한 스택에 접근하는 원인을 확인했다. 정의 순서를 LLockStack → LSendBufferChunk로 바꿔 청크를 먼저 소멸하도록 수정했다. 최종 Debug/Release 전체 빌드·전체 CTest 각 10/10이 통과했으며 로거 파일/스레드 출력·청크 반납·작업 큐·서비스 연결을 포함한다. 기존 EOF 빈 줄은 보존했다. 성능·제품 Main 별도 실행·종합 정상 종료·강제 타임아웃·커밋은 미수행이다. PM은 잠금 선언·TLS 정의 순서·진단 출력을 대조했으며 빌드·실행은 재수행하지 않았다.
+
+2026-11-24 사용자 명시 요청으로 Lock/DeadLockProfiler와 Job/LockQueue/GlobalQueue/JobQueue/JobTimer 원본 13파일을 이식했다. CoreGlobal 생성 순서는 Memory → Logger → DeadLockProfiler → SendBufferManager → GlobalQueue → JobTimer → ThreadManager이며 역순으로 소멸한다. GDeadLockProfiler/GGlobalQueue/GJobTimer와 TLS LEndTickCount/LLockStack/LCurrentJobQueue, ThreadManager::DoGlobalQueueWork/DistributeReservedJobs를 추가했다. CMake·PCH·타입 매크로·README와 로컬 JobSystemTests 조건부 등록을 갱신했다. 멤버 작업 인자는 C++11 std::bind로 값 보관하고 Job/JobData는 ObjectPool을 사용한다. 원본 중복 잠금·스레드 ID 범위·쓰기 잠금 해제·작업 카운트 등을 보완했다. 자동 데드락 진단은 Debug에서 실행하며 타입 이름 단위·읽기/쓰기 미구분 한계가 있다.
+
+작업 콜백은 예외를 전파하지 않으며 같은 큐의 Execute를 직접 동시에 호출하지 않는다. ClearJobs는 Push/Execute를 중단하고 GlobalQueue 참조를 정리한 후 호출한다. main 반환 전 새 작업·예약 중단과 워커 합류 → GJobTimer->Clear() → GGlobalQueue->Clear() → 보유 큐 ClearJobs가 필요하다. 함수 지역 static ObjectPool이 CoreGlobal보다 먼저 소멸하므로 정리를 전역 소멸자까지 미루지 않는다. JobTimer 소멸자는 잔여 예약이 없음을 검사한다. 제품 Main은 아직 작업 helper를 호출하지 않고 INFINITE Dispatch를 사용해 자동 실행 연동이 없다. DB/유틸리티·사용자 담당 Recv/Send·패킷·세션 콜백·제품 Main은 이번에 변경하지 않았으며 기존 Mutex도 일괄 전환하지 않았다.
+
+백엔드 보고 기준 최종 Debug/Release 전체 빌드·전체 CTest 각 10/10이 통과했다. 8스레드 16000회 쓰기·재진입 읽기·PopAll·즉시/전역/중첩 실행·8생산자/4실행자 4000작업 직렬화·예약/취소/대상 만료·const 참조 인자 보관·종료 Memory 회수를 확인했다. 별도 사이클 진단의 종료 코드 3은 두 구성에서 확인했으며 Release는 직접 프로파일러를 호출했다. 기존 경고는 유지했다. 제품 워커 연동·실제 송수신·종합 정상 종료·성능·예외/OS 타임아웃 주입·커밋은 미수행이다. PM은 CoreGlobal 소유 순서와 README 계약을 대조했으며 빌드·실행은 재수행하지 않았다.
+
+2026-11-23 사용자 요청으로 Memory를 CoreGlobal 첫 멤버로 이동했다. 생성 순서는 Memory → Logger → SendBufferManager → ThreadManager이며 역순으로 소멸한다. 재할당 불가 GMemory 포인터를 static constexpr 주소 접근자로 상수 초기화하고 PoolAllocator가 이를 사용한다. Memory::GetInstance와 ObjectPool/SendBufferManager의 강제 초기화 호출은 제거했다. Memory 내부 표준 할당자 기반 초기화는 유지한다. 다른 번역 단위의 임의 전역 객체 생성 순서는 보장하지 않으며 외부 버퍼·TLS 참조 반납과 워커 합류 후 CoreGlobal을 소멸하는 계약이다. README·Memory.md와 독립 검사 GMemory 소유 fixture를 갱신했다. 아래 함수 지역 Memory 싱글턴·강제 호출 설명은 변경 이력이다.
+
+백엔드 보고 기준 초기 Debug LNK1236 COFF 손상은 clean-first 재생성 후 해소됐으며 원인은 단정하지 않았다. 최종 Debug/Release 전체 빌드·전체 CTest 각 9/9, Base/Pool/Stomp 독립 메모리·컨테이너 검사 각 6/6이 통과했다. GMemory/PoolAllocator 교차 할당·반납 검사도 추가했다. 기존 EOF 빈 줄은 보존했고 제품 Main 별도 실행·정상 종료·성능·OOM·커밋은 미수행이다. PM은 CoreGlobal 소유 순서와 GMemory 정의를 대조했으며 빌드·실행은 재수행하지 않았다.
+
+2026-11-23 사용자 선호에 따라 이식 코드는 원본 구성·함수·접근 범위를 최대한 유지한다. 명시 요청으로 SendBufferChunk::Reset/Open/Close를 public으로 변경하고 SendBuffer/SendBufferManager friend 선언을 제거했다. 데이터는 private을 유지한다. 백엔드 보고 기준 Debug/Release Core 빌드·대상 공백 검사가 통과했으며 이번 접근 범위 변경의 런타임 검사는 재실행하지 않았다. 커밋은 미수행이다. PM은 공개 선언을 대조했다.
+
+2026-11-23 사용자 승인으로 SendBufferManager의 별도 Pool/shared_ptr/weak_ptr 구조를 제거하고 Mutex·Vector<SendBufferChunk*> 캐시를 직접 소유하도록 단순화했다. Pop의 반환 삭제자는 [this]로 Push를 호출하고 소멸자는 캐시를 Xdelete해 소멸 중 재반납을 피한다. 모든 SendBuffer·TLS 청크 참조를 반납하고 워커를 합류시킨 후 매니저를 소멸해야 하며 매니저 이후 반납은 지원하지 않는다. 당시 매니저 생성자에서 Memory::GetInstance를 호출했으며 현재는 위 CoreGlobal 소유 계약으로 대체했다. CoreGlobal 소유·ObjectPool 송신 객체·TLS 정책은 유지하고 README와 로컬 수명 검사를 새 계약에 맞췄다.
+
+백엔드 보고 기준 변경 후 Debug/Release 전체 빌드·전체 CTest 각 9/9이 통과했다. 다중 스레드 반납·캐시 재사용·모든 참조 반납 후 매니저 소멸·종료 Memory 회수를 포함한다. 대상 공백·BOM/CRLF 검사도 확인했다. 제품 Main 실행·정상 종료·성능·커밋은 미수행이다. PM은 매니저 생성/반환/소멸 구현을 대조했으며 빌드·실행은 재수행하지 않았다.
+
+2026-11-22 사용자 요청으로 이전 프로젝트의 헤더 전용 ObjectPool을 이식하고 SendBufferChunk::Open의 객체 생성을 ObjectPool<SendBuffer>::MakeShared로 변경했다. 타입별 MemoryPool에서 Pop 시 생성·Push 시 소멸하며 shared_ptr는 Push 삭제자와 StlAllocator 제어 블록을 사용한다. 타입별 함수 지역 static 풀과 생성 실패 시 RAII 블록 반환을 제공한다. 당시 Memory 강제 초기화 호출은 이후 CoreGlobal 소유 변경으로 제거했다. OOM은 abort 정책이다. PoolAllocator 선택·기본 정렬 이하에서 타입별 풀을 사용하며 Base/Stomp 선택 또는 과도 정렬 타입은 Xnew/Xdelete 경로를 따른다. SendBuffer 청크/TLS 풀과 객체 풀은 별개다. CMake·로컬 ObjectPoolTests 조건부 등록·README 출처와 계약을 추가했다.
+
+백엔드 보고 기준 Debug/Release 전체 빌드·전체 CTest 각 9/9이 통과했다. 객체 재사용·생성/소멸·weak 수명·이동 인자·64바이트 정렬·8스레드 8000회 Pop/Push·다른 스레드 반납과 기존 청크 TLS·종료 Memory 검사를 확인했다. align64 검사 타입의 C4324는 의도된 패딩 경고로 남았다. Base/Stomp 별도 ObjectPool 빌드·성능·강제 OOM·생성자 예외 주입·실제 송수신·커밋은 미수행이다. PM은 ObjectPool 공개 계약과 SendBuffer 생성 호출을 대조했으며 빌드·실행은 재수행하지 않았다.
+
+2026-11-22 추가 사용자 요청으로 SendBufferManager 소유권을 CoreGlobal로 이동했다. 멤버는 Logger → SendBufferManager → ThreadManager 순서로 생성하고 역순으로 소멸한다. 외부 접근은 GSendBufferManager->Open이며 SendBufferManager::GetInstance는 제거했다. 당시 매니저 Pool의 MakeShared로 Memory를 선행 초기화했으며 weak 풀 반환을 사용했다. 현재 직접 캐시 소유·Memory 명시 초기화·종료 계약은 위 11/23 항목을 따른다. 백엔드 보고 기준 변경 후 Debug/Release 전체 빌드·전체 CTest 각 8/8이 통과했으며 전역 매니저·청크 TLS·종료 메모리 회수를 포함한다. 제품 별도 실행·성능·정상 종료 검증·커밋은 미수행이다. PM은 CoreGlobal 소유 순서와 전역 접근 정의를 대조했다.
+
+2026-11-22 사용자 명시 요청으로 이전 프로젝트를 참고해 SendBuffer/SendBufferChunk/SendBufferManager를 구현했다. 6000바이트 청크를 필요 시 생성하고 TLS LSendBufferChunk로 관리한다. GSendBufferManager->Open(size) → 작성 → Close 후 게시하며 실제 작성 크기만 청크에서 소비한다. OnWrite/Get* API는 유지하고 Close/IsClosed·SC_BUFFER_ALREADY_CLOSED를 추가했다. 공간 부족 시 TLS 참조를 반환하고 풀에서 청크를 가져오며 마지막 버퍼·TLS 참조 해제 후 재사용한다. CoreTLS와 ThreadManager::DestroyTLS 정리, 로컬 SendBufferTests 조건부 등록·README를 갱신했다. 공통 Allocator를 사용하며 이번 Main·Session WSASend·서비스 코드는 변경하지 않았다.
+
+11/22 당시 청크 반환 삭제자는 weak_ptr<Pool>을 캡처하고 풀이 이미 소멸했으면 Xdelete했다. 이 구조와 매니저 이후 버퍼 생존 지원은 11/23 변경으로 제거됐다. 초기 강한 캡처는 청크 enable_shared_from_this의 내부 weak 제어 블록과 순환해 종료 시 MemoryPool useCount 검사가 실패했으며 weak 캡처로 수정했다. 백엔드 보고 기준 최종 Debug/Release 전체 빌드·전체 CTest 각 8/8이 통과했다. 부분 작성·취소·경계·재사용·데이터 보존, 8스레드 1024버퍼 TLS·스레드 종료 후 데이터 유지·다른 스레드 반납, 매니저보다 오래 사는 버퍼와 종료 메모리 회수를 확인했다. BOM/CRLF·대상 공백 검사도 통과했다. 실제 WSASend/부분 송신·단순 버퍼와 성능 비교·OOM·제품 정상 종료·커밋은 미수행이다. PM은 공개 API와 비교 계획을 대조했으며 빌드·실행은 재수행하지 않았다.
+
+2026-11-22 사용자 요청으로 Backend/ProjectJHBackend.slnf를 추가했다. 상대 경로 out/build/windows-vs2026/ProjectJHBackend.slnx를 참조해 Core·Server·TestClient 프로젝트 3개만 선택한다. 기존 솔루션 원본은 유지하며 필터 사용에는 해당 경로의 CMake 생성 솔루션이 필요하다. 로컬 바로가기를 필터 대상으로 바꾸고 ProjectJHBackend.slnf.lnk로 이름을 변경했다. 앞선 사용자 요청으로 .gitignore에 *.lnk를 추가해 바로가기는 로컬 전용이다. 백엔드 보고 기준 JSON/XML 대조·필터 MSBuild Debug 빌드·CMake 재생성 후 필터 해시 보존·필터 Release 빌드 확인이 통과했다. 실제 Visual Studio 화면·다중 시작 설정은 미확인이고 커밋은 미수행이다. PM은 필터 내용과 제외 규칙을 대조했다.
+
+2026-11-22 사용자 요청으로 ClientService::Start가 최대 세션 수만큼 CreateSession → Connect를 반복한다. 생성·연결 요청 실패 시 원래 상태 코드를 즉시 반환하며 중복 nullptr 검사·내부 로그·변수 가리기를 제거했다. Start 성공은 비동기 연결 요청 등록 성공이며 실제 연결 완료는 아니다. 부분 시작 실패 시 앞서 요청한 연결의 취소·완료 회수는 TODO다. 추가 승인으로 TestClient Main의 중복 CreateSession/Connect를 제거하고 디버거 연결 시 1초 대기를 Start 직전으로 옮겼다. 아래 Main의 직접 연결·Connect 직전 지연 설명은 변경 전 이력이다. README 계약과 로컬 통합 검사를 갱신했다.
+
+백엔드 보고 기준 이번 Debug/Release 전체 빌드·등록 CTest 각 7/7이 통과했다. 실제 Start → Connect/Accept·Disconnect와 팩토리 nullptr 반환 시 중단·원래 등록 오류 전달을 확인했다. 제품 서버/클라이언트 실행 파일 동시 재실행과 디버거 검사는 이번에 미수행이며 커밋은 하지 않았다. PM은 Start 구현과 Main 호출 순서를 대조했으며 실행 검증은 재수행하지 않았다.
+
+2026-11-22 추가 사용자 요청으로 테스트 클라이언트는 Connect 직전에 디버거가 연결된 경우(IsDebuggerPresent) 1초 대기한다. 일반 실행에는 지연이 없으며 고정 대기는 서버 준비 완료 확인·연결 재시도를 제공하지 않는다. 백엔드 보고 기준 Debug/Release 클라이언트 타깃 빌드·대상 공백 검사 통과이며 Visual Studio 실제 동시 디버깅은 미실행이다. 커밋은 미수행이다. PM은 지연 조건과 호출 위치를 대조했다.
+
+2026-11-22 사용자 명시 요청으로 TestClient/Main.cpp에 ClientService(127.0.0.1:7777, MakeShared<Session>, 최대 1)를 연결했다. Start → CreateSession → Connect 후 메인·워커에서 Dispatch를 계속 실행한다. 메인 포함 논리 코어 수(최소 2)로 실행하며 준비 검사는 CORE_ASSERT를 사용한다. ClientService::Start와 사용자 서버 코드는 이번 변경에서 유지했다. 서버·클라이언트가 상시 실행하므로 10초 내 종료를 기대하던 시작 CTest 등록을 제거하고 README를 갱신했다. 아래 ThreadManager 최초 이식 시 제품 워커 미연결·클라이언트 미적용 설명은 이후 진행으로 대체한다.
+
+백엔드 보고 기준 이번 최종 Debug/Release 전체 빌드와 실제 등록된 CTest 각 7/7이 통과했다. 두 구성 모두 실제 서버·클라이언트 실행 파일을 동시에 실행해 서버 세션 추가 1/100·클라이언트 1/1 로그를 확인했다. 검사 프로세스는 강제 종료했으며 정상 종료 검증은 미수행이다. Recv/Send·정상 종료 신호 및 완료 처리·연결 실패 자동 종료/재시도는 미구현이고 커밋은 아직 하지 않았다. PM은 클라이언트 진입점과 시작 검사 등록 제거를 대조했으며 빌드·실행은 재수행하지 않았다.
+
+2026-11-22 추가 사용자 요청으로 CoreMacro.h에 CORE_STATIC_ASSERT(expr, message)를 도입하고 Types.h의 float32/float64 비트수 검사 두 곳을 전환했다. 표준 static_assert((expr), message)로 확장해 컴파일 시점 검사의 의미를 유지한다. 아래 기존 static_assert 유지 설명은 이 표기 변경 이전 이력이다. 백엔드 보고 기준 최종 Debug/Release 전체 빌드·대상 공백 검사 통과이며 이번 표기 변경의 런타임 검사는 재실행하지 않았다. 커밋은 미수행이다. PM은 매크로 정의와 두 호출부를 대조했다.
+
+2026-11-22 후속 사용자 명시 승인으로 Core/Server 소스 10파일의 기존 assert 24곳을 CORE_ASSERT로 전환했다. 필요한 직접 include·cassert 정리와 README 최대 세션 수 설명을 갱신했으며 static_assert는 유지했다. 아래 매크로 최초 추가 시점의 기존 assert 유지 설명은 이 변경으로 대체한다. 백엔드 보고 기준 Debug/Release 전체 빌드와 backend_server_startup을 제외한 CTest 각 8/8이 통과했다. 현재 서버가 상시 루프이므로 시작 검사는 제외했으며 서버 실행·정상 종료·클라이언트 서비스 적용은 아직 미완료다. 사용자 최신 Main에는 Session.h·메인 Dispatch/Join이 추가돼 있으나 이번 코드 변경은 assert 전환 범위다. 관련 코드 공백 검사는 통과했고 커밋은 미수행이다. PM은 Core/Server의 일반 assert 호출 잔존 검색과 규약 갱신을 수행했으며 빌드·실행은 재수행하지 않았다.
+
+2026-11-22 사용자 명시 요청으로 CoreMacro.h에 CORE_ASSERT(expr)를 추가하고 Pch.h·CMake에 등록했다. Debug/Release에서 NDEBUG와 무관하게 조건을 한 번 평가하며 실패 시 stderr에 식·파일·줄을 출력·flush한 뒤 abort한다. 내부 전제 위반용이며 예상 가능한 운영 실패의 StatusCode 정책과 기존 assert는 유지한다. 사용자 Main 코드는 이번 변경에서 수정하지 않았다. 백엔드 보고 기준 Debug/Release Core·로컬 CoreMacroTests 빌드와 정상 평가·if/else 결합·실패 진단·종료 코드 3 확인이 통과했다. 전체 제품 빌드·실행·전체 CTest·커밋은 이번에 미수행이다. 관련 변경 공백 검사는 통과했으며 전체 검사에서 나온 기존 사용자 CoreGlobal.cpp의 EOF 빈 줄은 보존했다. 사용자가 직접 수정 중인 서버 Main의 최신 상태와 클라이언트 적용은 아직 재검증하지 않았다. PM은 매크로 정의와 규약을 대조했으며 실행 검증은 재수행하지 않았다.
+
+2026-11-22 사용자 명시 요청으로 이전 본인 프로젝트의 ThreadManager·CoreTLS를 이식했다. Launch(function<void()>), Join·소멸자 합류, TLS LThreadId 순번 초기화·해제를 제공한다. Vector<std::thread>로 공통 할당 정책을 적용하고 내부 Mutex로 동시 Launch를 보호한다. Join·소멸은 관리 워커 밖에서 Launch와 동시에 실행하지 않으며 종료 요청은 호출자가 먼저 전달한다. 작업 큐·예약 작업·SendBuffer 청크 TLS·전역 GThreadManager·제품 Main 워커 연결은 추가하지 않았다. CMake 소스·로컬 ThreadManagerTests 조건부 등록과 README 설명을 추가했다. 기존 사용자 Main.cpp·cpp.hint 변경은 보존했다.
+
+백엔드 보고 기준 manifest ON 구성·Debug/Release 전체 빌드 및 backend_thread_manager 선택 CTest 각 1/1이 통과했다. 동시 Launch·고유 TLS ID·Join 완료/재사용/중복 호출·소멸자 합류를 확인했다. 이번 전체 CTest·실제 제품 서비스 워커 검증·커밋은 미수행이다. PM은 공개 API와 TLS 선언을 대조했으며 빌드·실행은 재수행하지 않았다.
+
+2026-11-21 후속 사용자 명시 요청으로 SessionFactory를 서비스 생성자에 필수 주입한다. Service(type, address, factory, maxSessionCount), ServerService/ClientService(address, factory, maxSessionCount) 형태이며 내부 고정 Session 팩토리는 제거했다. 팩토리는 현재 11/26 기준으로 복사 전달·보관하며 빈 팩토리의 Start/CreateSession 오류 검사는 유지한다. IOCP 코어는 기존처럼 서비스 내부에서 생성한다. Service.h/cpp·README와 로컬 검사 fixture를 갱신했다. 백엔드 보고 기준 이번 변경의 Debug/Release 전체 빌드·CTest 각 7/7 통과이며 실제 연결 검사에서 서버·클라이언트의 서로 다른 파생 Session 타입과 빈 팩토리의 전용 상태 반환을 확인했다. 별도 SocketReuse fixture는 호출 인자만 수정하고 독립 재실행은 하지 않았다. 제품 Main의 서비스 호출은 아직 없어 변경하지 않았고 커밋은 미수행이다. PM은 생성자 선언·팩토리 보관을 대조했으며 빌드·실행은 재수행하지 않았다.
 
 2026-11-21 추가 사용자 승인으로 기존 객체 생성·로거 할당도 공통 정책에 연결했다. Service의 IocpCore·Listener 생성은 MakeShared를 사용하며 MakeShared는 객체에 Xnew/Xdelete, 제어 블록에 StlAllocator를 적용한다. AcceptEvent는 Xnew로 생성하고 모든 Owner 완료 후 Listener 소멸자에서 Xdelete로 해제한다. Logger의 문자열·UTF-16·버퍼·스트림도 String/WString/Vector와 할당자 지정 스트림으로 전환했으며 Init/Log 문자열 입력은 String이다. WString은 StlAllocator<wchar_t> 기반으로 Windows UTF-16 경계 처리에 사용한다. Memory 초기화용 표준 vector·MemoryPool 생성, 블록 기반 CRT/OS 할당과 FILE의 fclose는 유지한다. README·Memory.md에 적용 범위를 반영했다.
 
@@ -85,7 +157,7 @@ AddSession/RemoveSession 실패 세션은 폐기하고 풀에 반환하지 않�
 
 ## 확정한 사항
 
-- SendBuffer는 생성 시 양수 용량 assert와 고정 Vector를 사용한다. OnWrite·GetWritePos·GetDataSize 틀을 구현하고 GetFreeSize·가변/const GetData와 SendBufferRef를 추가했다. OnWrite는 음수·남은 공간 초과에 기존 버퍼 상태 코드를 반환하고 실패 시 크기를 유지하며 0은 성공이다. 송신 완료까지 참조를 유지하고 송신 중 데이터를 변경하지 않는 수명 계약을 명시했다. 초기 빈 틀 생성 기록은 과거 상태다.
+- 초기 단순 SendBuffer는 생성 시 양수 용량 assert와 고정 Vector를 사용했다. 현재 청크/TLS API는 위 2026-11-22 항목을 따른다. OnWrite·GetWritePos·GetDataSize 틀을 구현하고 GetFreeSize·가변/const GetData와 SendBufferRef를 추가했다. OnWrite는 음수·남은 공간 초과에 기존 버퍼 상태 코드를 반환하고 실패 시 크기를 유지하며 0은 성공이다. 송신 완료까지 참조를 유지하고 송신 중 데이터를 변경하지 않는 수명 계약을 명시했다. 초기 빈 틀 생성 기록은 과거 상태다.
 
 - RecvBuffer::OnRead/OnWrite는 음수에 SC_BUFFER_INVALID_SIZE, 읽기 범위 초과에 SC_BUFFER_INSUFFICIENT_DATA, 쓰기 공간 부족에 SC_BUFFER_INSUFFICIENT_SPACE를 반환한다. 한국어 상태 설명을 추가했고 실패 시 읽기/쓰기 위치를 유지하며 0·허용 경계는 성공 처리한다. 사용자 생성·압축 로직은 변경하지 않았고 생성 용량 상한은 이번 요청 범위에서 제외했다. 이전 RecvBuffer 빈 틀 설명은 최초 생성 시점의 이력이며 현재 API는 이 항목을 따른다.
 
@@ -109,7 +181,7 @@ AddSession/RemoveSession 실패 세션은 폐기하고 풀에 반환하지 않�
 
 - 2026-10-31 후속 사용자 요청으로 세션 수·정원 조회 API를 제거하고 실제 AddSession/RemoveSession 변경 시 현재 수/정원을 Info 로그로 남긴다. 개수는 집합 변경 잠금 안에서 저장하고 로그는 잠금 밖에서 출력한다. 중복 추가·미등록 삭제는 로그가 없고 개수 저장의 _DEBUG 조건도 제거하여 Release에서도 로거 설정에 따라 기록한다. 다중 스레드의 로그 순서는 실제 집합 변경 순서와 다를 수 있다. 테스트의 개수 확인은 테스트 전용 파생 클래스가 잠금 안에서 수행한다.
 
-- Service::AddSession은 StatusCode를 반환하며 동일 뮤텍스 안에서 중복 여부·정원을 확인하고 삽입한다. 중복 추가는 성공이며 개수는 유지한다. RemoveSession도 같은 잠금을 사용한다. 최신 요청으로 GetCurrentSessionCount·GetMaxSessionCount 공개 조회 API는 제거했다. CreateSession은 정원을 예약하지 않고 등록 실패 시 세션 소유권은 호출자에게 남는다. 최대 세션 수는 개발자가 보장하는 양수 조건으로 생성자 assert(maxSessionCount > 0)에서만 검사한다. Start/AddSession의 양수 런타임 검사와 SC_SERVICE_INVALID_MAX_SESSION_COUNT는 제거했다. 정원 초과 SC_SERVICE_SESSION_LIMIT_REACHED와 널 세션 오류는 유지한다. 별도 Lock 클래스 없이 기존 Mutex·LockGuard를 사용한다.
+- Service::AddSession은 StatusCode를 반환하며 동일 뮤텍스 안에서 중복 여부·정원을 확인하고 삽입한다. 중복 추가는 성공이며 개수는 유지한다. RemoveSession도 같은 잠금을 사용한다. 최신 요청으로 GetCurrentSessionCount·GetMaxSessionCount 공개 조회 API는 제거했다. CreateSession은 정원을 예약하지 않고 등록 실패 시 세션 소유권은 호출자에게 남는다. 최대 세션 수는 개발자가 보장하는 양수 조건으로 생성자 assert(maxSessionCount > 0)에서만 검사한다. Start/AddSession의 양수 런타임 검사와 SC_SERVICE_INVALID_MAX_SESSION_COUNT는 제거했다. 정원 초과 SC_SERVICE_SESSION_LIMIT_REACHED와 널 세션 오류는 유지한다. 당시 Mutex·LockGuard를 사용했으며 현재 잠금 방식은 위 2026-11-25 항목을 따른다.
 
 - 2026-10-30 사용자 지침으로 사용자 직접 수정 코드의 추가 변경은 이유 설명·사전 질문·승인을 거치도록 team.md와 coding-standards.md에 반영했다. 이번 지정 변경은 IocpCore 생성자·소멸자가 Init/Close 반환값을 확인하고 실패 시 상태 설명·Windows 원본 오류를 LOG_ERROR로 기록하는 것뿐이다. 기존 생성자 초기화·소멸자 해제 구조는 유지한다. 백엔드 보고 기준 Debug Core 빌드·대상 diff 검사 통과, Session::Dispatch의 C4100 경고는 유지한다. 실패 강제 주입·실행·새 테스트·Release·커밋은 미수행이다. PM은 IocpCore 반영 상태를 확인했고 코드 수정·빌드·실행은 하지 않았다.
 
@@ -167,7 +239,7 @@ AddSession/RemoveSession 실패 세션은 폐기하고 풀에 반환하지 않�
 
 ## 결정 대기 및 제한
 
-- 2026-11-06 사용자 합의로 단순 SendBuffer를 먼저 구현한 뒤 동일 부하에서 청크·TLS 방식과 할당 횟수·처리량·지연 시간·메모리 사용량을 비교할 계획이다. 이전 SendBuffer/Chunk/Manager·스레드별 청크 배정 구조는 후속 후보로 기록했다. 비동기 완료 전 재사용 금지·다른 스레드 해제도 정확성 확인 대상이다. [후속 비교 계획](../specs/send-buffer-comparison.md)에 장기 보존했으며 현재 청크 구현·벤치마크 실행은 요청하거나 수행하지 않았다.
+- 2026-11-06 사용자 합의로 단순 SendBuffer를 먼저 구현한 뒤 동일 부하에서 청크·TLS 방식과 할당 횟수·처리량·지연 시간·메모리 사용량을 비교할 계획이다. 이전 SendBuffer/Chunk/Manager·스레드별 청크 배정 구조는 후속 후보로 기록했다. 비동기 완료 전 재사용 금지·다른 스레드 해제도 정확성 확인 대상이다. [후속 비교 계획](../specs/send-buffer-comparison.md)에 장기 보존했으며 이후 2026-11-22 사용자 요청으로 청크/TLS 구현을 완료했으며 단순 방식과의 성능 비교는 미수행이다.
 
 - 2026-10-26 사용자 요청으로 Git 채팅이 `build/backend-template`에서 추가 분할 로컬 커밋을 완료했다. `80bc534` 공통 타입·동기화·컨테이너 별칭, `15f49df` StatusCode·C++11 정리·TCP 유틸리티, `df90360` 관련 문서다. 이전 2026-10-24 세 커밋 이후 작업을 기록했으며 main·dev에는 아직 통합하지 않았다. Git 보고와 PM 확인 시 작업 트리·스테이징은 깨끗했다. 이 완료 사실을 기록하는 현재 status.md 수정은 후속 미커밋 변경이다. Git 보고 기준 Core·Server·TestClient 파일 해시는 커밋 전후 동일하고 로컬 테스트·산출물·로그는 제외, TEMPLATE 추적은 유지했다. 브랜치 전환·push·PR·병합·추가 빌드·테스트·리뷰·QA는 수행하지 않았다.
 

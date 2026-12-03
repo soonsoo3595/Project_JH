@@ -1,6 +1,6 @@
 # SendBuffer 후속 비교 계획
 
-최종 갱신: 2026-11-30 (Asia/Seoul)
+최종 갱신: 2026-11-24 (Asia/Seoul)
 상태: 사용자 요청으로 청크·TLS 구현 및 매니저 직접 캐시 소유 적용 완료. 단순 방식과의 성능 비교는 미수행.
 
 2026-11-23 매니저는 Mutex와 Vector<SendBufferChunk*> 캐시를 직접 소유하도록 변경했다. 모든 버퍼·TLS 참조 반납과 워커 합류 후 매니저를 소멸하는 계약이며 이전 weak Pool·매니저보다 오래 사는 버퍼 지원은 제거했다. 백엔드 보고 기준 Debug/Release 전체 CTest 각 9/9이 통과했고 수명 검사도 반납 후 소멸 계약으로 갱신했다.
@@ -26,15 +26,8 @@
 
 ## 정확성 확인
 
-CoreGlobal은 Memory → Logger → DeadLockProfiler → SendBufferManager → ThreadManager 순서로 생성하고 역순으로 소멸한다. Memory는 GMemory, SendBufferManager는 GSendBufferManager->Open으로 접근하며 Memory::GetInstance·매니저 강제 초기화 호출은 제거했다. 다른 번역 단위의 임의 전역 객체 생성 순서는 보장하지 않는다. 청크 반환 삭제자는 매니저의 Push를 직접 호출한다. 매니저 소멸 전 모든 버퍼·TLS 참조 반납과 워커 합류를 완료해야 하며 소멸자는 캐시 청크를 직접 Xdelete한다.
+CoreGlobal은 Memory → Logger → DeadLockProfiler → SendBufferManager → GlobalQueue → JobTimer → ThreadManager 순서로 생성하고 역순으로 소멸한다. Memory는 GMemory, SendBufferManager는 GSendBufferManager->Open으로 접근하며 Memory::GetInstance·매니저 강제 초기화 호출은 제거했다. 다른 번역 단위의 임의 전역 객체 생성 순서는 보장하지 않는다. 청크 반환 삭제자는 매니저의 Push를 직접 호출한다. 매니저 소멸 전 모든 버퍼·TLS 참조 반납과 워커 합류를 완료해야 하며 소멸자는 캐시 청크를 직접 Xdelete한다.
 
 비동기 송신 완료 전에 버퍼 영역을 재사용하지 않아야 한다. 다른 스레드 해제·TLS 정리·참조 반납 후 매니저 소멸은 로컬 검사에서 확인했으며 실제 비동기 송신 경로의 수명 검증은 남아 있다. 앞선 11/22의 매니저 수명을 넘기는 버퍼 검증은 변경 전 이력이다.
 
 이 문서 작성은 청크 구조 구현·벤치마크 실행·별도 리뷰·QA의 시작 요청이 아니다. 실제 작업은 사용자 명시 요청 범위에서 진행한다.
-
-
-## 2026-11-30 선별 구성 확인
-
-현재 송신 청크 캐시는 WRITE_LOCK을 사용하며 11/23 Mutex 설명은 당시 이력이다. 청크 shared_ptr 제어 블록은 표준 할당자를 사용하고 SendBuffer 객체의 ObjectPool 제어 블록은 StlAllocator를 사용한다. 복사 가능한 송신 버퍼 인자는 복사한다.
-
-잡 시스템과 현재 Main을 제외한 선별 인덱스의 독립 Debug·Release 전체 빌드 및 각 CTest 6/6을 확인했다. 송신 버퍼·객체 풀·컨테이너·메모리와 HEAD 시작 검사 두 개가 대상이며 기존 전체 작업 트리의 8/8·9/9·10/10 기록과 구분한다. 성능 비교와 실제 비동기 송신 수명 검증은 아직 수행하지 않았다.

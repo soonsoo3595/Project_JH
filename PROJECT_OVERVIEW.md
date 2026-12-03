@@ -33,6 +33,10 @@
 
 사용자가 전달한 개발 환경은 Visual Studio 2026과 UE 5.8이다. Windows 백엔드 기본 템플릿의 로컬 Debug·Release 빌드와 시작 검사를 확인했으며 구체적인 도구 버전·구현 범위는 [현재 상태](docs/project/status.md)를 따른다. UE 빌드 호환성은 아직 확인하지 않았다. CI는 GitHub Actions를 사용하며 GitHub 제공 Windows 실행 환경에서 백엔드 빌드·테스트부터 자동화한다. UE 빌드·패키징의 실행 환경은 추후 결정한다. 실제 워크플로는 아직 구성하지 않았다.
 
+2026-11-22 사용자 명시 요청으로 이전 본인 프로젝트의 ThreadManager·CoreTLS·ObjectPool을 이식하고 SendBuffer 청크·TLS 구현도 참고해 적용했다. 스레드 생성·합류·내부 ID와 송신 버퍼 관리 범위이며 제품 진입점의 Dispatch 연결까지 진행했다. SendBuffer 객체 생성에는 타입별 ObjectPool을 적용했다. 실제 송수신·정상 종료와 버퍼 성능 비교는 후속 작업이다. 기존 코드 재사용 승인 범위에 이 모듈을 추가한다.
+
+2026-11-24 사용자 명시 요청으로 이전 프로젝트의 Lock/DeadLockProfiler와 Job/LockQueue/GlobalQueue/JobQueue/JobTimer도 재사용 승인 범위에 추가해 이식했다. 2026-12-04 추가 승인으로 두 Main의 작업 실행·예약 배분을 연결했다. 현재는 Recv/Send 이전 기반 체크포인트이며 종료 정리 계약과 검증 상태는 현재 상태 문서를 따른다.
+
 ## 3. 게임 플레이 흐름
 
 > 아래 흐름은 현재 구상을 정리한 초안이며, 개발과 논의 과정에서 언제든지 변경할 수 있다. 확정 요구사항으로 취급하지 않는다.

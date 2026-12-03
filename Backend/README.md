@@ -1,6 +1,15 @@
 # 백엔드 기본 템플릿
 
-Windows IOCP 백엔드를 만들기 위한 실행 기반이다. 빌드 설정은 C++17로 유지하고 직접 작성하는 코드는 C++11의 문법·표준 라이브러리 범위로 제한한다. 현재 서버·테스트 클라이언트 모두 Winsock 초기화 후 메시지를 출력하고 종료한다. IPv4 주소·TCP 소켓 함수와 IOCP 완료 큐 기본 기능은 준비했으며 제품의 접속·송수신 흐름·Protobuf·MySQL은 아직 구현하지 않았다.
+Windows IOCP 백엔드를 만들기 위한 실행 기반이다. 빌드 설정은 C++17로 유지하고 직접 작성하는 코드는 C++11의 문법·표준 라이브러리 범위로 제한한다. 서버는 127.0.0.1:7777에서 수락을 대기하고 테스트 클라이언트는 세션 하나를 생성해 연결을 요청한다. 양쪽 메인은 IOCP Dispatch와 작업 큐·예약 작업 처리를 반복한다. 실제 연결·세션 등록은 확인했으며 송수신·정상 종료·Protobuf·MySQL은 아직 구현하지 않았다.
+
+## 최신 기반 상태 — 2026-12-04
+
+아래 과거 작업 기록에 미연결·미완료로 남은 항목 중 제품 워커의 Job 시스템 연결은 이번에 완료했다. 현재는 Recv/Send를 작성하기 전 기반 체크포인트이며 운영 기능 전체의 완료를 뜻하지 않는다.
+
+- 두 Main의 워커는 Dispatch(10ms) → 예약 작업 배분 → LEndTickCount를 현재 시각+10ms로 설정 → GlobalQueue 실행을 반복한다. IOCP 대기 타임아웃은 정상 대기이므로 오류 로그를 남기지 않는다. I/O가 없어도 큐 작업과 예약 작업을 처리한다. 10ms 작업 예산은 큐 사이에서 확인하며 단일 콜백을 강제로 중단하는 제한은 아니다.
+- JobQueue::Execute는 지역 keepAlive로 실행 중 수명을 유지한다. GlobalQueue 호출 경로는 호출자의 지역 JobQueueRef도 유지하지만, DoAsync의 즉시 실행 경로에서 콜백이 마지막 외부 참조를 해제할 수 있으므로 Execute 내부에서도 보호한다. Push의 불필요한 keepAlive는 제거한 상태다.
+- 메모리·할당자·컨테이너·로거·Assert·락·TLS·스레드·작업 큐/타이머와 IOCP/서비스/세션/리스너, RecvBuffer·SendBuffer 기반이 있다. 실제 Recv/Send·패킷 처리·정상 종료/완료 회수, Listener 재귀 재시도·종료 동기화는 후속 범위다. 서비스는 프로세스에서 교체하지 않고 Start는 메인 스레드에서 한 번 호출한다.
+- 최종 Debug/Release 전체 빌드·CTest 각10/10, 마지막 외부 참조를 콜백에서 해제하는 Execute 수명 검사 두 구성 통과. 실제 Main.cpp의 DoWorkerThread를 포함한 로컬 검사에서 서버/클라이언트×Debug/Release 4개 모두 빈 IOCP 상태의 큐 작업·80ms 예약 작업 실행 및 타임아웃 오류 로그 없음 확인. 무한 루프 검사 프로세스는 강제 종료했으므로 제품 정상 종료 검증으로 보지 않는다. 성능·장기 경합 스트레스·Recv/Send 검사는 미수행이다.
 
 ## 구성
 
@@ -26,7 +35,7 @@ cmake --build --preset windows-release
 ctest --preset windows-release
 ```
 
-실행 파일은 `out/build/windows-vs2026/Debug/` 또는 `Release/`에 생성된다. CTest에는 서버·클라이언트 시작 검사 2개가 등록되며, 로컬 `Tests/` 소스가 있으면 로거·네트워크·IOCP·서비스 검사를 각각 추가한다. 전체 개수는 로컬 테스트 소스의 유무에 따라 달라진다. 테스트 소스가 없는 체크아웃에서도 빌드할 수 있다. 새 로컬 검사 소스를 추가하면 CMake 구성을 다시 실행한다. 두 시작 검사는 실제 프로그램 실행·Winsock 초기화·정상 종료만 확인한다. 네트워크·IOCP 검사는 검사 프로세스 안의 루프백 소켓을 사용하며 제품의 접속·송수신 흐름 검증과 구분한다.
+실행 파일은 `out/build/windows-vs2026/Debug/` 또는 `Release/`에 생성된다. 서버·클라이언트는 상시 실행하므로 단순 시작·종료 CTest는 등록하지 않는다. 로컬 `Tests/` 소스가 있으면 매크로·스레드·메모리·로거·네트워크·IOCP·서비스 검사를 각각 추가한다. 전체 개수는 로컬 테스트 소스의 유무에 따라 달라진다. 테스트 소스가 없는 체크아웃에서도 빌드할 수 있다. 새 로컬 검사 소스를 추가하면 CMake 구성을 다시 실행한다. 네트워크·IOCP 검사는 검사 프로세스 안의 루프백 소켓을 사용하며 제품의 접속·송수신 흐름 검증과 구분한다.
 
 ## 언어 사용 기준
 
@@ -49,6 +58,12 @@ ctest --preset windows-release
 `Core/Container.h`는 표준 컨테이너의 프로젝트 별칭을 제공한다. 동적 컨테이너 `Vector`, `List`, `Map`, `Set`, `Deque`, `HashMap`, `HashSet`은 `StlAllocator`를 사용하며 `Allocator.h`의 공통 `Allocator` 별칭으로 정책을 선택한다. `Queue`, `Stack`, `PriorityQueue`는 기본 기반 컨테이너를 통해 적용된다. 별도 할당이 없는 `Array`는 그대로 유지하며 크기는 `std::size_t`다. 정렬·해시 비교자와 어댑터의 기반 컨테이너는 템플릿 인자로 지정할 수 있다. 메모리 풀 내부 벡터는 초기화 재진입을 막기 위해 표준 할당자를 유지한다.
 
 `String`은 UTF-8 텍스트를 위한 `std::basic_string<char, std::char_traits<char>, StlAllocator<char>>` 별칭이다. 할당자가 다른 `std::string`과는 다른 타입이므로 필요한 경계에서 데이터와 길이를 전달해 명시적으로 변환한다. 자동 인코딩 변환·검증이나 동기화를 제공하지 않는다. Windows UTF-16 API와의 변환은 기존처럼 경계에서 처리하며 해당 임시 문자열은 같은 정책의 `WString`을 사용한다. Core·서버·클라이언트 PCH에 포함하며, 헤더에서 사용하면 `Core/Container.h`를 직접 포함한다. Logger::Init/Log의 문자열 입력도 String이다. 메모리 관리 자체의 초기화 및 외부 자원용 할당은 원래 방식을 유지한다.
+
+## 스레드 관리
+
+`Core/ThreadManager.h`는 이전 프로젝트의 [ThreadManager](https://github.com/soonsoo3595/Iocp_Server_MatchMaking/blob/master/ServerCore/ThreadManager.cpp)를 현재 타입·메모리 정책에 맞춰 이식했다. `Launch(std::function<void()>)`로 작업을 실행하고 `Join()`으로 모든 작업의 종료를 기다린다. 스레드는 `Vector<std::thread>`로 보관하며 소멸자도 `Join()`을 호출한다. 종료 신호와 IOCP 완료 배출은 호출자가 담당한다. `Join()`·소멸은 관리 대상 워커 밖에서 호출하고 `Launch()`와 동시에 실행하지 않는다. 여러 스레드의 `Launch()`는 내부 뮤텍스로 보호한다.
+
+`CoreTLS.h`의 `LThreadId`는 운영체제 ID와 별개인 내부 순번이다. 생성한 스레드는 작업 전에 `InitTLS()`, 작업 후 `DestroyTLS()`를 호출한다. 매니저 생성 스레드도 초기화하며 이미 ID가 있으면 유지한다. 작업 큐·예약 작업은 아직 없으며 SendBuffer 청크 TLS는 후속 사용자 요청으로 추가했다. DestroyTLS에서 현재 청크 참조를 해제한다. 전역 매니저와 메인 워커 루프 연결은 후속 작업이다. 현재는 메인에서 지역 객체로 생성해 모든 워커를 합류한 뒤 소멸시키면 된다.
 
 ## 주소·소켓 기본 기능
 
@@ -112,7 +127,7 @@ I/O 요청 전 `IocpEvent::SetOwner()`로 소유 객체를 설정하고 완료 �
 - `SC_IOCP_NOT_INITIALIZED`: IOCP 코어가 없거나 초기화되지 않았다.
 - 등록 실패: `Register()`가 반환한 기존 상태를 그대로 전달한다. `CreateSession()` 내부에서는 로그를 출력하지 않고 호출자가 반환된 상태를 확인해 기록한다.
 
-최대 세션 수는 개발자가 지켜야 하는 생성 조건이며 생성자에서 `assert(maxSessionCount > 0)`로 확인한다. `NDEBUG`가 정의되면 해당 검사는 제거된다. 정상적으로 발생할 수 있는 정원 초과는 `AddSession()`이 `SC_SERVICE_SESSION_LIMIT_REACHED`로 반환한다. 검사와 삽입은 같은 뮤텍스 잠금 안에서 처리하며 중복 등록은 성공으로 처리하고 개수를 늘리지 않는다. 삭제도 같은 뮤텍스를 사용한다. 실제 추가·삭제 시 잠금 안에서 개수를 저장하고 잠금을 해제한 뒤 Info 로그로 기록한다. 중복 추가·미등록 세션 삭제는 기록하지 않는다. 두 개수 조회 API는 제공하지 않는다. 해당 로그는 Release에서도 활성화되며 로거의 출력 대상·최소 레벨 설정을 따른다. 여러 스레드의 로그 출력 순서가 변경 순서와 같지는 않을 수 있다. 정원은 등록된 세션 집합에 적용하며 `CreateSession()`은 자리를 예약하지 않는다. 등록 실패 시 세션 소유권은 호출자에게 남는다.
+최대 세션 수는 개발자가 지켜야 하는 생성 조건이며 생성자에서 `CORE_ASSERT(_maxSessionCount > 0)`로 확인한다. 이 검사는 Debug·Release 모두 실행하며 실패하면 진단 후 프로세스를 종료한다. 정상적으로 발생할 수 있는 정원 초과는 `AddSession()`이 `SC_SERVICE_SESSION_LIMIT_REACHED`로 반환한다. 검사와 삽입은 같은 뮤텍스 잠금 안에서 처리하며 중복 등록은 성공으로 처리하고 개수를 늘리지 않는다. 삭제도 같은 뮤텍스를 사용한다. 실제 추가·삭제 시 잠금 안에서 개수를 저장하고 잠금을 해제한 뒤 Info 로그로 기록한다. 중복 추가·미등록 세션 삭제는 기록하지 않는다. 두 개수 조회 API는 제공하지 않는다. 해당 로그는 Release에서도 활성화되며 로거의 출력 대상·최소 레벨 설정을 따른다. 여러 스레드의 로그 출력 순서가 변경 순서와 같지는 않을 수 있다. 정원은 등록된 세션 집합에 적용하며 `CreateSession()`은 자리를 예약하지 않는다. 등록 실패 시 세션 소유권은 호출자에게 남는다.
 
 현재 제품 `Session`은 생성자에서 소켓 생성, 소멸자에서 소켓 정리 결과를 받아 실패 로그를 남긴다. 완료 처리와 접속·송수신은 아직 미구현이다.
 
@@ -198,7 +213,7 @@ IOCP·세션 수명·종료 절차를 설계하고, 이후 프레이밍·메시�
 
 GetWritePos()/GetFreeSize()로 범위를 확인해 작성한 뒤 OnWrite(bytes)를 호출하고 Close()로 완료하거나, 직접 작성 후 Close(totalBytes)를 호출한다. Open·작성·Close는 같은 생산 스레드에서 수행하며 이전 버퍼를 Close하기 전 같은 TLS에서 다음 버퍼를 Open하지 않는다. Close 후 다른 스레드로 전달하며 송신 완료까지 SendBufferRef를 유지한다. Close 전 버퍼를 버리면 소멸자가 예약을 취소하므로 해당 해제 역시 생산 스레드에서 한다. 음수·공간 초과는 기존 상태 코드를 반환하며 완료 후 OnWrite/Close는 SC_BUFFER_ALREADY_CLOSED, GetWritePos는 CORE_ASSERT로 차단한다. 원시 포인터를 저장해 두고 완료 후 수정하지 않는다. OnWrite/Close는 이미 발생한 범위 밖 쓰기를 복구하지 않는다.
 
-SendBufferManager는 CoreGlobal이 멤버로 소유하고 GSendBufferManager로 접근한다. 선언 순서는 Memory → Logger → DeadLockProfiler → SendBufferManager → ThreadManager여서 메모리가 가장 먼저 생성되고 마지막에 소멸한다. GMemory는 이 Memory를 가리키며 매니저의 강제 선행 초기화 호출은 제거했다. 매니저가 USE_LOCK과 Vector<SendBufferChunk*>를 직접 보관하며 캐시 Pop/Push는 WRITE_LOCK으로 보호한다. 마지막 청크 참조가 해제되면 삭제자가 매니저의 Push로 반환한다. 캐시는 청크를 소유하고 소멸자에서 Xdelete로 해제하며 공유 포인터 재반납은 발생하지 않는다. 모든 SendBuffer·TLS 청크 참조를 반환하고 워커를 합류한 뒤 매니저를 소멸해야 한다. 매니저 소멸 이후 반환은 지원하지 않는다. ThreadManager::DestroyTLS는 LSendBufferChunk를 reset하고 일반 스레드의 TLS는 스레드 종료 시 자동 해제된다. 모든 버퍼와 워커는 공통 Memory 소멸 전에 정리해야 한다. 청크 객체·SendBuffer 객체·풀 컨테이너는 공통 Allocator 정책을 사용한다. 사용자 요청으로 청크 shared_ptr의 제어 블록은 원본처럼 표준 할당자를 사용하며 Pop에서 별도 StlAllocator를 지정하지 않는다. MakeShared/ObjectPool의 제어 블록 정책은 이번 변경 범위가 아니다.
+SendBufferManager는 CoreGlobal이 멤버로 소유하고 GSendBufferManager로 접근한다. 선언 순서는 Memory → Logger → SendBufferManager → ThreadManager여서 메모리가 가장 먼저 생성되고 마지막에 소멸한다. GMemory는 이 Memory를 가리키며 매니저의 강제 선행 초기화 호출은 제거했다. 매니저가 Mutex와 Vector<SendBufferChunk*>를 직접 보관하며 마지막 청크 참조가 해제되면 삭제자가 매니저의 Push로 반환한다. 캐시는 청크를 소유하고 소멸자에서 Xdelete로 해제하며 공유 포인터 재반납은 발생하지 않는다. 모든 SendBuffer·TLS 청크 참조를 반환하고 워커를 합류한 뒤 매니저를 소멸해야 한다. 매니저 소멸 이후 반환은 지원하지 않는다. ThreadManager::DestroyTLS는 LSendBufferChunk를 reset하고 일반 스레드의 TLS는 스레드 종료 시 자동 해제된다. 모든 버퍼와 워커는 공통 Memory 소멸 전에 정리해야 한다. 청크 객체·SendBuffer 객체·풀 컨테이너는 공통 Allocator 정책을 사용한다. 사용자 요청으로 청크 shared_ptr의 제어 블록은 원본처럼 표준 할당자를 사용하며 Pop에서 별도 StlAllocator를 지정하지 않는다. MakeShared/ObjectPool의 제어 블록 정책은 이번 변경 범위가 아니다.
 
 ```cpp
 SendBufferRef buffer = GSendBufferManager->Open(128);
@@ -209,20 +224,57 @@ const StatusCode result = buffer->Close(actualWriteSize);
 
 2026-11-23 매니저 캐시 직접 소유 변경 후 Debug·Release 전체 빌드·CTest 각 9/9 통과. 작성/취소·청크 경계·부분 작성 공간 회수·기존 데이터 보존·재사용·8스레드 TLS/타 스레드 반납·반납 후 매니저 소멸·종료 메모리 회수를 확인했다. 매니저보다 오래 사는 버퍼 검사는 이전 계약의 이력이며 현재는 적용하지 않는다. 실제 WSASend·부분 송신·세션 큐 연동과 속도/메모리 성능 비교는 아직 수행하지 않았다. 이전 단순 버퍼 구현은 Git 이력에 있으며 추후 동일 부하로 비교한다.
 
+## 메인 연결 실행
+
+서버를 먼저 실행한 뒤 테스트 클라이언트를 실행한다. ClientService::Start는 공통 준비 검사 후 최대 세션 수만큼 CreateSession → Connect를 요청한다. 생성/요청 즉시 실패는 원래 상태 코드로 반환하며, 성공은 연결 요청 등록까지를 의미한다. 실제 연결 완료는 Dispatch에서 처리한다. 시작 중 일부 요청 뒤 실패했을 때의 취소·완료 회수는 TODO다. 클라이언트 Main은 Start만 호출하며 디버거 연결 시 그 직전에 1초 대기한다. 이후 워커와 메인이 Dispatch를 수행하며 클라이언트는 메인을 포함한 논리 코어 수(최소 2)만큼 사용한다. 종료 요청과 정상적인 완료 배출은 아직 연결하지 않았고 Recv/Send는 빈 구현이다. 이번 Debug·Release 제품 실행에서는 양쪽 세션 등록 로그를 확인한 뒤 검사 프로세스를 강제 종료했다.
+
 ## 객체 풀
 
-`Core/ObjectPool.h`는 [이전 프로젝트 ObjectPool](https://github.com/soonsoo3595/Iocp_Server_MatchMaking/blob/master/ServerCore/ObjectPool.h)을 현재 정책에 맞춰 이식한 헤더 전용 템플릿이다. `ObjectPool<T>::Pop(args...)`은 타입 전용 MemoryPool 블록에 생성자를 실행하고 `Push(ptr)`는 소멸자를 실행한 뒤 블록을 반납한다. 객체의 이전 상태는 보존하지 않는다. Pop/Push끼리 사용하며 new/delete·Xnew/Xdelete와 혼용하지 않는다. `MakeShared(args...)`는 마지막 강한 참조 해제 시 Push를 호출하며 제어 블록은 StlAllocator를 사용한다. weak_ptr가 남아 있어도 객체는 이미 소멸·반납되고 해당 weak_ptr로 새 객체를 얻을 수 없다.
+`Core/ObjectPool.h`는 [이전 프로젝트 ObjectPool](https://github.com/soonsoo3595/Iocp_Server_MatchMaking/blob/master/ServerCore/ObjectPool.h)을 현재 정책에 맞춰 이식한 헤더 전용 템플릿이다. `ObjectPool<T>::Pop(args...)`은 타입 전용 MemoryPool 블록에 생성자를 실행하고 `Push(ptr)`는 소멸자를 실행한 뒤 블록을 반납한다. 객체의 이전 상태는 보존하지 않는다. Pop/Push끼리 사용하며 new/delete·Xnew/Xdelete와 혼용하지 않는다. `MakeShared(args...)`는 마지막 강한 참조 해제 시 Push를 호출하며 원본처럼 제어 블록은 표준 할당자를 사용한다. weak_ptr가 남아 있어도 객체는 이미 소멸·반납되고 해당 weak_ptr로 새 객체를 얻을 수 없다.
 
-현재 PoolAllocator 정책이고 정렬이 MEMORY_ALLOCATION_ALIGNMENT 이하인 타입은 전용 MemoryPool을 사용한다. BaseAllocator·StompAllocator를 선택하거나 과도 정렬 타입이면 Xnew/Xdelete로 공통 정책을 따른다. 기존 _STOMP 매크로는 다시 도입하지 않았다. 생성자가 예외를 전파하면 RAII로 블록을 반환하고 할당 실패는 기존 typed helper처럼 abort한다. 타입별 풀은 최초 사용 시 생성하며 모든 사용자는 풀 소멸 전에 반납해야 한다. 공통 Memory는 CoreGlobal이 소유하며 ObjectPool에서 GetInstance를 강제로 호출하지 않는다.
+현재 PoolAllocator 정책이고 정렬이 MEMORY_ALLOCATION_ALIGNMENT 이하인 타입은 전용 MemoryPool을 사용한다. BaseAllocator·StompAllocator를 선택하거나 과도 정렬 타입이면 Xnew/Xdelete로 공통 정책을 따른다. 기존 _STOMP 매크로는 다시 도입하지 않았다. 원본처럼 정적 멤버 s_allocSize와 s_pool을 두고 Pop/Push에서 직접 처리한다. 풀 경로의 생성자는 예외를 던지지 않는 계약이며 별도 생성 실패 가드는 두지 않는다. 풀 할당 실패는 CORE_ASSERT로 종료한다. 모든 사용자는 타입별 정적 풀 소멸 전에 반납해야 한다. 공통 Memory는 CoreGlobal이 소유하며 ObjectPool에서 GetInstance를 강제로 호출하지 않는다.
 
 SendBufferChunk::Open은 `ObjectPool<SendBuffer>::MakeShared(...)`를 사용한다. 송신 데이터 저장 청크 풀/TLS와 SendBuffer 객체의 타입별 풀은 별개다. 청크는 마지막 버퍼/TLS 참조가 없어져야 재사용하며 SendBuffer는 마지막 강한 참조가 없어지면 소멸 후 객체 풀로 반환한다. 새로 얻은 SendBuffer는 작성 크기·완료 여부·청크 참조를 생성자에서 다시 설정한다.
 
-## 송신 버퍼의 잠금·TLS 기반
+Debug·Release 전체 빌드·CTest 각9/9 통과. 전용 블록 재사용·생성/소멸·weak 수명·이동 전용 인자 전달·64바이트 정렬·8스레드8000회 Pop/Push·타 스레드 반납과 기존 송신 청크 검사를 포함한다. 검사용 alignas(64) 타입에 패딩 경고 C4324가 발생하며 테스트 의도에 따른 것이다. Base/Stomp로 선택한 ObjectPool의 별도 빌드·성능 비교·강제 OOM·생성자 예외 주입은 이번에 실행하지 않았다.
+## 로직 작업 기반과 락
 
-ThreadManager는 Launch/Join과 내부 스레드 ID의 InitTLS/DestroyTLS를 제공한다. Join·소멸은 관리 대상 워커 밖에서 수행하고 Launch와 동시에 호출하지 않는다. 작업 종료 후 DestroyTLS는 현재 송신 청크를 반납하고 잠금 스택이 비어 있는지 확인한다.
+2026-11-24 사용자 요청으로 [이전 ServerCore](https://github.com/soonsoo3595/Iocp_Server_MatchMaking/tree/master/ServerCore)의 Lock/DeadLockProfiler, Job/LockQueue/GlobalQueue/JobQueue/JobTimer를 이식했다. DB·유틸리티, Session 송수신·패킷·세션 콜백은 이번 범위에 포함하지 않는다. 기존 제품 Main과 기존 클래스의 표준 Mutex 사용은 그대로 유지한다.
 
-Lock은 읽기·쓰기 잠금과 진단을 제공하며 송신 청크 캐시와 스레드 목록 변경은 WRITE_LOCK으로 보호한다. DeadLockProfiler 내부는 표준 Mutex를 유지해 진단 자체의 재진입을 피한다. TLS의 LLockStack은 LSendBufferChunk보다 먼저 생성되고 나중에 소멸한다. 청크 자동 반환 시에도 잠금 진단을 사용할 수 있어야 한다. 이 부분 커밋은 서비스·로거·세션의 기존 잠금 정책을 바꾸지 않는다.
+- Lock은 읽기/쓰기 스핀락이다. WriteLock 재진입과 쓰기 소유자의 ReadLock은 허용하며 읽기에서 쓰기 승격은 지원하지 않는다. ReadLockGuard/WriteLockGuard 및 USE_LOCK/USE_MANY_LOCKS/READ_LOCK/WRITE_LOCK 계열 매크로를 제공한다. 매크로 사용 헤더에서 Core/Lock.h를 직접 포함한다. 최대 대기 10초 후 진단·중단한다. 16비트 스레드 ID와 읽기/쓰기 카운트 범위를 검사하며 스레드 ID는 처음 사용 시 자동 초기화한다. 누적 ID가 65535를 초과하는 환경은 현재 규약 밖이다.
+- DeadLockProfiler는 Debug에서 Lock의 이름별 획득 순서를 기록하고 사이클이면 진단 후 중단한다. 매크로는 타입 이름을 사용하므로 같은 타입의 서로 다른 락 인스턴스를 구분하지 못한다. 읽기/쓰기 모드를 구분하는 완전한 데드락 검출기가 아니며 잠금 순서의 잠재 사이클 진단이다. 내부 동기화는 표준 Mutex, 스레드별 획득 스택은 LLockStack을 사용한다.
+- Job은 콜백 또는 소유자를 유지하는 멤버 함수와 인자를 보관한다. C++11 std::bind를 사용해 값을 저장하며 const 참조 매개변수도 값 보관 후 전달한다. 비동기 경계의 참조·포인터 수명은 호출자가 보장한다. 콜백은 예외를 밖으로 전파하지 않는 계약이다.
+- LockQueue는 잠금 기반 FIFO다. PopAll은 같은 잠금 안에서 직접 꺼내며 Pop을 중첩 호출하지 않는다. Clear는 참조 소멸을 잠금 밖에서 수행한다.
+- JobQueue는 같은 큐의 작업을 한 실행자가 처리한다. DoAsync는 현재 다른 큐를 실행 중이지 않으면 호출 스레드에서 바로 실행할 수 있다. 중첩 실행 또는 Push(job, true)는 GlobalQueue로 이관한다. Job·JobData는 ObjectPool을 사용한다. 큐는 shared_ptr로 생성한다. ClearJobs는 Push/Execute를 멈추고 GlobalQueue의 해당 예약 참조를 정리한 뒤 호출해야 하며 작업 수 카운트도 함께 감소한다.
+- JobTimer는 밀리초 지연과 weak 대상 큐를 저장한다. Distribute는 기한이 된 항목을 꺼내 살아 있는 대상 큐에 pushOnly로 배분한다. 같은 시각의 작업 간 순서는 보장하지 않는다. 대상으로 가는 멤버 Job이 소유자를 강하게 잡았다면 타이머의 weak_ptr만으로 그 소유자가 만료되지는 않는다.
 
-SendBuffer 생성자와 청크 소유 참조는 현재 사용자 선택에 따라 복사한다. 범용 ObjectPool의 std::forward는 생성 인자 전달을 위해 유지한다. 실제 WSASend·부분 송신·세션 큐 연동과 성능 비교는 미수행이다.
+CoreGlobal 소유 순서는 Memory → Logger → DeadLockProfiler → SendBufferManager → GlobalQueue → JobTimer → ThreadManager이며 소멸은 역순이다. GDeadLockProfiler/GGlobalQueue/GJobTimer를 제공한다. 새 TLS는 LLockStack, LEndTickCount, LCurrentJobQueue다. ThreadManager::DoGlobalQueueWork와 DistributeReservedJobs를 제공하지만 제품 Main에는 자동 연결하지 않았다. 호출자가 IOCP를 유한 시간 Dispatch하고 작업 시간 예산을 갱신하는 루프에 연결해야 한다.
 
-2026-11-30 선별 인덱스를 독립 소스로 내보내 정상 manifest ON으로 구성했다. Debug·Release 전체 빌드와 각 CTest 6/6(송신 버퍼·객체 풀·컨테이너·메모리·HEAD 서버/클라이언트 시작)이 통과했다. 이 결과는 제외된 잡 시스템과 현재 제품 Main의 검증을 의미하지 않는다. 기존 C4100과 검사 정렬 타입의 C4324 경고가 남는다.
+```cpp
+LEndTickCount = ::GetTickCount64() + 64;
+ThreadManager::DistributeReservedJobs();
+ThreadManager::DoGlobalQueueWork();
+```
+
+종료 시 새 작업·예약을 막고 워커를 종료·합류한 다음 GJobTimer->Clear(), GGlobalQueue->Clear(), 보유 큐의 ClearJobs()로 남은 참조를 정리한다. 이 정리는 main을 반환하기 전에 수행해야 한다. 타입별 정적 ObjectPool의 수명에 의존하므로 CoreGlobal 소멸자까지 예약 작업 정리를 미룰 수 없다. JobTimer 소멸자는 미정리 예약이 없는지 검사한다. 다른 스레드가 작업을 넣거나 실행하는 동안 ClearJobs로 실행 상태를 재설정하지 않는다.
+
+Debug·Release 전체 빌드·전체 CTest 각10/10 통과. 8스레드16000회 쓰기·재진입/읽기, PopAll, 즉시/전역/중첩 실행, 8생산자·4실행자의 4000작업 직렬 처리, 타이머 배분·취소·대상 만료, const 참조 인자 저장, 종료 메모리 회수를 확인했다. 별도 검사 프로세스에서 사이클 진단과 종료코드3도 두 구성에서 확인했다(Release는 프로파일러 직접 호출). 실제 제품 워커 연동·성능·OS 락 타임아웃·예외 주입·종합 정상 종료는 이번 미검증이다.
+## 공통 잠금 적용
+
+2026-11-25 사용자 요청으로 Service·SendBufferManager·ThreadManager·Logger·Session의 Mutex 멤버를 USE_LOCK으로 변경했다. 세션 집합 삽입/삭제, 청크 캐시 Pop/Push, 스레드 목록 추가, 로거 설정·출력은 상태를 바꾸므로 WRITE_LOCK을 사용한다. Logger의 파일 위치/출력도 변경되므로 Log/Write는 읽기 락이 아니다. Session은 아직 미사용하던 잠금 멤버만 바꿨으며 송수신 로직을 추가하지 않았다. 생성 후 변경하지 않는 값의 getter에는 불필요한 락을 추가하지 않는다. 검사에서 세션 집합을 조회하는 경로는 READ_LOCK으로 변경했다.
+
+DeadLockProfiler 내부는 Mutex를 유지한다. 여기에 진단 대상 Lock을 쓰면 Lock→DeadLockProfiler→Lock으로 재진입하기 때문이다. Types의 표준 별칭도 이 기반 동기화와 로컬 검사 용도로 유지한다. Lock 자체의 실패 진단은 stderr에 직접 출력해 Logger의 WRITE_LOCK으로 재진입하지 않는다.
+
+TLS 락 스택은 송신 청크보다 먼저 생성하고 나중에 소멸한다. 청크의 자동 반환 시에도 잠금 진단이 동작해야 하므로 이 순서를 유지한다. 최초 Debug 종료 검사에서 역순 때문에 실패했으며 생성 순서 조정 후 최종 Debug·Release 전체 빌드·CTest 각10/10을 통과했다. 성능 우위는 측정하지 않았다.
+## 이동 사용 기준
+
+2026-11-26 사용자 결정으로 복사 가능한 값은 기본적으로 복사하고 std::move는 이동 전용 타입 등 꼭 필요한 경우에만 사용한다. 검토 후 제품 코드 7파일의 std::move 14곳을 제거했다. 세션 팩토리(std::function), shared_ptr/weak_ptr, 콜백 보관과 현재 LockQueue의 JobRef/JobQueueRef 전달은 복사를 사용한다. LockQueue는 원본처럼 복사 가능한 값을 보관하는 계약이다. Xnew·MakeShared·ObjectPool·멤버 작업의 std::forward는 인자 전달 및 unique_ptr 같은 이동 전용 생성 인자 지원에 필요하므로 유지한다. 복사 비용의 성능 우열은 이번에 측정하지 않았다. Debug·Release 전체 빌드·CTest 각10/10 통과.
+2026-12-01 사용자 요청으로 ObjectPool을 원본 형태로 단순화했다. PopImpl/PushImpl·GetPool·생성 실패 가드를 제거하고 정적 풀과 직접 Pop/Push, 표준 shared_ptr 제어 블록을 사용한다. 공통 할당 정책과 과도 정렬 타입의 Xnew/Xdelete 경로는 유지했다. 관련 ObjectPool·SendBuffer·JobSystem 타깃의 Debug/Release 빌드 및 각 검사 3/3을 확인했다. 전체 검사와 성능 비교는 이번에 실행하지 않았다.
+
+## Assert 분류와 검토 — 2026-12-01
+
+- `CORE_STATIC_ASSERT`: MemoryHeader/MemoryPool 정렬, 헤더 뒤 데이터 정렬, ObjectPool 헤더 포함 크기의 오버플로, RecvBuffer의 고정 배수와 SendBufferChunk 고정 크기처럼 컴파일 시점에 확정되는 조건을 검사한다. ObjectPool의 s_allocSize는 constexpr다.
+- `CORE_ASSERT`: 생성자 인수·포인터·버퍼 위치·락 소유 상태·진행 중 작업·실제로 발급된 스레드 ID처럼 실행 시점에 정해지는 내부 전제를 검사한다. 최대 세션 수와 RecvBuffer 생성 용량은 호출 시 받는 값이므로 런타임 검사를 유지한다. Memory의 poolIndex도 실제 생성 루프 결과이므로 런타임 검사다. ThreadManager는 16비트 ID 범위와 TLS 정리 시 락/JobQueue 잔존 여부를 검사한다.
+- 예상 가능한 실행 실패는 StatusCode와 if로 처리한다. 서버·클라이언트 Main의 Start 실패는 로그 후 반환 코드 1로 종료한다. 고정 주소 파싱은 먼저 호출한 뒤 반환값을 CORE_ASSERT로 검사한다. 타입별 할당 정책을 선택하는 std::is_same 분기는 Assert 대상이 아니다.
+- Core·Server·TestClient 전체 코드를 검토했다. Listener의 CreateSession/AcceptEx 즉시 실패 재귀 재시도는 지속 실패 시 스택 소진 위험이 있고, Close와 AcceptEx 재등록 사이에는 소켓 접근 동기화가 없다. 기존 보류 항목으로 이번에는 변경하지 않았다. Service::Stop의 세션 종료·완료 회수와 제품 워커 종료 경로, Recv/Send 실제 처리는 여전히 미구현이다.
+- 검증: Debug/Release 전체 빌드 및 CTest 각 10/10 통과. 제한 환경의 Debug 로컬 연결 검사 2개 실패 후 로컬 접속 허용 환경에서 전체 검사를 다시 통과했다. 별도 헤더 사본으로 BUFFER_COUNT=2 컴파일 성공/0 컴파일 실패(C2338)를 확인했고, ID 65535 허용/65536 Assert 중단(종료 코드 3)을 Debug/Release에서 확인했다. 기존 C4100 및 검사 타입 C4324 경고는 남아 있다. 제품 프로세스의 정상 종료·리스너 경합 스트레스·장기 성능·Base/Stomp 별도 정책 검사는 이번에 실행하지 않았다.

@@ -38,7 +38,7 @@ std::vector<int32, StlAllocator<int32>> values;
 
 ## 수명과 정렬
 
-Memory는 CoreGlobal의 첫 번째 멤버이며 GMemory는 해당 객체를 가리키는 재할당 불가 포인터다. Memory → Logger → DeadLockProfiler → SendBufferManager → ThreadManager 순서로 생성하고 역순으로 소멸한다. PoolAllocator는 GMemory를 사용하며 기존 GetInstance 싱글턴과 강제 선행 호출은 제거했다. GMemory 주소는 constexpr 접근자를 통해 상수 초기화하므로 CoreGlobal의 후속 멤버 생성 중에도 주소가 준비된다. 실제 Memory 생성 전이나 소멸 후 사용할 수 있다는 의미는 아니며 다른 번역 단위의 임의 전역 객체 생성 순서까지 보장하지 않는다. 할당 정책을 사용하는 전역 객체는 CoreGlobal 안에서 수명을 관리하고, 모든 외부 객체·컨테이너·TLS 참조를 반납하고 워커를 합류한 뒤 CoreGlobal을 소멸해야 한다. 메모리 모듈만 따로 연결하는 프로그램도 소유 Memory와 GMemory 정의가 필요하다.
+Memory는 CoreGlobal의 첫 번째 멤버이며 GMemory는 해당 객체를 가리키는 재할당 불가 포인터다. Memory → Logger → SendBufferManager → ThreadManager 순서로 생성하고 역순으로 소멸한다. PoolAllocator는 GMemory를 사용하며 기존 GetInstance 싱글턴과 강제 선행 호출은 제거했다. GMemory 주소는 constexpr 접근자를 통해 상수 초기화하므로 CoreGlobal의 후속 멤버 생성 중에도 주소가 준비된다. 실제 Memory 생성 전이나 소멸 후 사용할 수 있다는 의미는 아니며 다른 번역 단위의 임의 전역 객체 생성 순서까지 보장하지 않는다. 할당 정책을 사용하는 전역 객체는 CoreGlobal 안에서 수명을 관리하고, 모든 외부 객체·컨테이너·TLS 참조를 반납하고 워커를 합류한 뒤 CoreGlobal을 소멸해야 한다. 메모리 모듈만 따로 연결하는 프로그램도 소유 Memory와 GMemory 정의가 필요하다.
 
 크기는 std::size_t로 받고 헤더 합산·STL 개수 곱셈의 오버플로를 확인한다. 풀은 MEMORY_ALLOCATION_ALIGNMENT 정렬을 보장하며 타입 정렬이 더 크면 PoolAllocator가 정렬 할당으로 우회한다. 세 할당자는 Alloc(size, alignment)와 Release(ptr, alignment)를 제공한다. alignment는 0이 아닌 2의 거듭제곱이며 기본값은 MEMORY_ALLOCATION_ALIGNMENT다. 원시 호출에서 alignment를 직접 지정했다면 Release에도 같은 값을 전달한다.
 
