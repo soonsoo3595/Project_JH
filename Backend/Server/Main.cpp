@@ -1,4 +1,31 @@
-﻿#include "Core/WinsockRuntime.h"
+﻿#include "Core/StatusCode.h"
+#include "Core/CoreMacro.h"
+#include "Core/WinsockRuntime.h"
+#include "Core/Service.h"
+#include "Core/ThreadManager.h"
+#include "Core/CoreTLS.h"
+#include "Core/Memory.h"
+#include "Core/Session.h"
+
+void DoWorkerThread(ServerServiceRef& service)
+{
+	const uint32 dispatchTimeoutMs = 10;
+	const uint64 jobTimeSliceMs = 10;
+
+	while (true)
+	{
+		const StatusCode dispatchResult = service->Dispatch(dispatchTimeoutMs);
+		if (dispatchResult != StatusCode::SC_SUCCESS && dispatchResult != StatusCode::SC_IOCP_WAIT_TIMEOUT)
+		{
+			LOG_ERROR("Server Dispatch Failed : %s", GetStatusMessage(dispatchResult));
+		}
+
+		ThreadManager::DistributeReservedJobs();
+		// IOCP 대기 후 작업 큐에 사용할 시간 예산을 새로 설정한다.
+		LEndTickCount = ::GetTickCount64() + jobTimeSliceMs;
+		ThreadManager::DoGlobalQueueWork();
+	}
+}
 
 int main()
 {
@@ -19,6 +46,41 @@ int main()
 		return 1;
 	}
 
-	LOG_INFO("서버 템플릿: Winsock·확장 함수 초기화 완료. IOCP 연결 처리는 아직 구현하지 않았습니다.");
+	// ServerService
+	NetAddress serverAddress;
+	const StatusCode addressResult = serverAddress.SetAddress("127.0.0.1", 7777);
+	CORE_ASSERT(addressResult == StatusCode::SC_SUCCESS);
+
+	ServerServiceRef serverService = MakeShared<ServerService>(
+		serverAddress,
+		MakeShared<Session>,
+		100
+	);
+
+	const StatusCode startResult = serverService->Start();
+	if (startResult != StatusCode::SC_SUCCESS)
+	{
+		LOG_ERROR("서버 서비스 시작 실패: %s", GetStatusMessage(startResult));
+		return 1;
+	}
+
+	// Thread
+	int32 workerThreadCount = static_cast<int32>(std::thread::hardware_concurrency());
+	if (workerThreadCount < 2)
+	{
+		workerThreadCount = 2;
+	}
+
+	for (int32 i = 0; i < workerThreadCount - 1; ++i)
+	{
+		GThreadManager->Launch([&serverService]()
+			{
+				DoWorkerThread(serverService);
+			});
+	}
+
+	DoWorkerThread(serverService);
+	GThreadManager->Join();
+
 	return 0;
 }

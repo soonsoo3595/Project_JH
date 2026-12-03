@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "Core/Lock.h"
 #include "Types.h"
 #include "StatusCode.h"
 #include "Container.h"
@@ -48,7 +49,7 @@ protected:
 	ServiceType			_type = ServiceType::None;
 	NetAddress 			_address{};
 	IocpCoreRef			_iocpCore;
-	Mutex				_mutex;
+	USE_LOCK;
 
 protected:
 	SessionFactory					_sessionFactory;

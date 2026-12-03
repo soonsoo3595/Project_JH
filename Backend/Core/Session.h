@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "Core/Lock.h"
 #include "Core/Types.h"
 #include "Core/StatusCode.h"
 #include "Core/IocpCore.h"
@@ -65,7 +66,7 @@ private:
 	Atomic<bool> 				_isDisconnecting = false;
 
 private:
-	Mutex						_mutex;
+	USE_LOCK;
 
 	// 수신
 	RecvBuffer					_recvBuffer;

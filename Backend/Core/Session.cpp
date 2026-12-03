@@ -1,4 +1,5 @@
 ﻿#include "Core/Session.h"
+#include "Core/CoreMacro.h"
 
 #include "Core/SocketUtils.h"
 #include "Core/Service.h"
@@ -59,7 +60,7 @@ StatusCode Session::CloseSocket()
 
 void Session::Dispatch(IocpEvent* iocpEvent, DWORD numOfBytes, DWORD error)
 {
-	assert(iocpEvent != nullptr);
+	CORE_ASSERT(iocpEvent != nullptr);
 
 	StatusCode result = StatusCode::SC_SUCCESS;
 	switch(iocpEvent->GetEventType())

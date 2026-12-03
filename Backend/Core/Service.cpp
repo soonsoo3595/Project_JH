@@ -1,4 +1,5 @@
 ﻿#include "Core/Service.h"
+#include "Core/CoreMacro.h"
 
 #include "Core/IocpCore.h"
 #include "Core/Session.h"
@@ -7,9 +8,9 @@
 #include "Core/Memory.h"
 
 Service::Service(ServiceType type, NetAddress address, SessionFactory factory, int32 maxSessionCount)
-	: _type(type), _address(address), _sessionFactory(std::move(factory)), _maxSessionCount(maxSessionCount)
+	: _type(type), _address(address), _sessionFactory(factory), _maxSessionCount(maxSessionCount)
 {
-	assert(_maxSessionCount > 0);
+	CORE_ASSERT(_maxSessionCount > 0);
 	_sessions.reserve(static_cast<std::size_t>(_maxSessionCount));
 
 	_iocpCore = MakeShared<IocpCore>();
@@ -38,13 +39,14 @@ StatusCode Service::Stop()
 
 StatusCode Service::Register(IocpObjectRef iocpObject) const
 {
-	assert(iocpObject != nullptr);
+	CORE_ASSERT(_iocpCore != nullptr);
+	CORE_ASSERT(iocpObject != nullptr);
 	return _iocpCore->Register(iocpObject);
 }
 
 StatusCode Service::Dispatch(uint32 timeoutMs) const
 {
-	assert(_iocpCore != nullptr);
+	CORE_ASSERT(_iocpCore != nullptr);
 	return _iocpCore->Dispatch(timeoutMs);
 }
 
@@ -94,7 +96,7 @@ StatusCode Service::AddSession(SessionRef session)
 
 	int32 currentSessionCount = 0;
 	{
-		LockGuard lock(_mutex);
+		WRITE_LOCK;
 		if (_sessions.find(sessionId) != _sessions.end())
 		{
 			return StatusCode::SC_SUCCESS;
@@ -122,7 +124,7 @@ StatusCode Service::RemoveSession(SessionRef session)
 
 	int32 currentSessionCount = 0;
 	{
-		LockGuard lock(_mutex);
+		WRITE_LOCK;
 		if (_sessions.erase(session->GetSessionId()) == 0)
 		{
 			return StatusCode::SC_SERVICE_SESSION_NOT_FOUND;
@@ -135,7 +137,7 @@ StatusCode Service::RemoveSession(SessionRef session)
 }
 
 ServerService::ServerService(NetAddress targetAddress, SessionFactory factory, int32 maxSessionCount)
-	: Service(ServiceType::Server, targetAddress, std::move(factory), maxSessionCount)
+	: Service(ServiceType::Server, targetAddress, factory, maxSessionCount)
 {
 }
 
@@ -180,7 +182,7 @@ StatusCode ServerService::Stop()
 }
 
 ClientService::ClientService(NetAddress targetAddress, SessionFactory factory, int32 maxSessionCount)
-	: Service(ServiceType::Client, targetAddress, std::move(factory), maxSessionCount)
+	: Service(ServiceType::Client, targetAddress, factory, maxSessionCount)
 {
 }
 
@@ -190,6 +192,24 @@ StatusCode ClientService::Start()
 	if (result != StatusCode::SC_SUCCESS)
 	{
 		return result;
+	}
+
+	const int32 maxSessionCount = GetMaxSessionCount();
+	// TODO: 시작 중 실패하면 앞서 요청한 연결의 취소·완료 회수 정책을 정한다.
+	for (int32 i = 0; i < maxSessionCount; i++)
+	{
+		SessionRef session;
+		const StatusCode createResult = CreateSession(session);
+		if (createResult != StatusCode::SC_SUCCESS)
+		{
+			return createResult;
+		}
+
+		const StatusCode connectResult = session->Connect();
+		if (connectResult != StatusCode::SC_SUCCESS)
+		{
+			return connectResult;
+		}
 	}
 
 	return StatusCode::SC_SUCCESS;
