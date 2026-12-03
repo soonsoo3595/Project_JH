@@ -1,12 +1,12 @@
 ﻿#include "Core/RecvBuffer.h"
 
-#include <cassert>
+#include "Core/CoreMacro.h"
 #include <limits>
 
 RecvBuffer::RecvBuffer(int32 bufferSize) : _bufferSize(bufferSize)
 {
-	assert(_bufferSize > 0);
-	assert(_bufferSize <= (std::numeric_limits<int32>::max)() / BUFFER_COUNT);
+	CORE_ASSERT(_bufferSize > 0);
+	CORE_ASSERT(_bufferSize <= (std::numeric_limits<int32>::max)() / BUFFER_COUNT);
 
 	_capacity = _bufferSize * BUFFER_COUNT;
 	_buffer.resize(_capacity);

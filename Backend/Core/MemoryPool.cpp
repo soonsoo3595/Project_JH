@@ -1,11 +1,11 @@
 ﻿#include "Core/MemoryPool.h"
 
-#include <cassert>
+#include "Core/CoreMacro.h"
 #include <malloc.h>
 
 MemoryPool::MemoryPool(std::size_t allocSize) : _allocSize(allocSize)
 {
-	assert(_allocSize >= sizeof(MemoryHeader));
+	CORE_ASSERT(_allocSize >= sizeof(MemoryHeader));
 
 	::InitializeSListHead(&_header);
 }
@@ -13,7 +13,7 @@ MemoryPool::MemoryPool(std::size_t allocSize) : _allocSize(allocSize)
 MemoryPool::~MemoryPool()
 {
 	// 모든 사용자가 메모리를 반납하고 워커가 종료된 뒤 풀을 소멸해야 한다.
-	assert(_useCount.load() == 0);
+	CORE_ASSERT(_useCount.load() == 0);
 
 	while (SLIST_ENTRY* entry = ::InterlockedPopEntrySList(&_header))
 	{
@@ -23,8 +23,8 @@ MemoryPool::~MemoryPool()
 
 void MemoryPool::Push(MemoryHeader* header) noexcept
 {
-	assert(header != nullptr);
-	assert(header->allocSize > 0 && header->allocSize <= _allocSize);
+	CORE_ASSERT(header != nullptr);
+	CORE_ASSERT(header->allocSize > 0 && header->allocSize <= _allocSize);
 
 	header->allocSize = 0;
 	_useCount.fetch_sub(1);
@@ -47,7 +47,7 @@ MemoryHeader* MemoryPool::Pop() noexcept
 	}
 	else
 	{
-		assert(header->allocSize == 0);
+		CORE_ASSERT(header->allocSize == 0);
 		_reserveCount.fetch_sub(1);
 	}
 

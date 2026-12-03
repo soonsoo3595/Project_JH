@@ -7,6 +7,7 @@ class RecvBuffer
 {
 public:
 	enum { BUFFER_COUNT = 2 };
+	CORE_STATIC_ASSERT(BUFFER_COUNT > 0, "수신 버퍼 배수는 양수여야 합니다.");
 
 	RecvBuffer(int32 bufferSize);
 	~RecvBuffer() = default;

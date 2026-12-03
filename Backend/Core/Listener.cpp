@@ -1,4 +1,5 @@
 ﻿#include "Core/Listener.h"
+#include "Core/CoreMacro.h"
 
 #include "Core/SocketUtils.h"
 #include "Core/Service.h"
@@ -24,7 +25,7 @@ Listener::~Listener()
 
 StatusCode Listener::Start(shared_ptr<ServerService> service)
 {
-	assert(service != nullptr);
+	CORE_ASSERT(service != nullptr);
 	_service = service;
 
 	shared_ptr<ServerService> servicePtr = _service.lock();
@@ -87,7 +88,7 @@ StatusCode Listener::Close()
 
 void Listener::Dispatch(IocpEvent* iocpEvent, DWORD numOfBytes, DWORD error)
 {
-	assert(iocpEvent != nullptr && iocpEvent->GetEventType() == IocpEventType::Accept);
+	CORE_ASSERT(iocpEvent != nullptr && iocpEvent->GetEventType() == IocpEventType::Accept);
 	AcceptEvent* acceptEvent = static_cast<AcceptEvent*>(iocpEvent);
 
 	// 종료 중에는 성공 완료도 등록하지 않고 수락용 세션을 정리한다.
@@ -114,7 +115,7 @@ void Listener::Dispatch(IocpEvent* iocpEvent, DWORD numOfBytes, DWORD error)
 void Listener::RegisterAccept(AcceptEvent* acceptEvent)
 {
 	// TODO: 즉시 실패 시 재귀 재시도를 참조 정리 및 타이머·작업 큐 기반 지연 재시도로 교체.
-	assert(acceptEvent != nullptr);
+	CORE_ASSERT(acceptEvent != nullptr);
 
 	if (_isClosing.load() == true)
 	{
@@ -158,7 +159,7 @@ void Listener::RegisterAccept(AcceptEvent* acceptEvent)
 
 void Listener::ProcessAccept(AcceptEvent* acceptEvent)
 {
-	assert(acceptEvent != nullptr);
+	CORE_ASSERT(acceptEvent != nullptr);
 
 	shared_ptr<ServerService> servicePtr = _service.lock();
 	if (servicePtr == nullptr)

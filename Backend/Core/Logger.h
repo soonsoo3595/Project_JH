@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "Core/Lock.h"
 #include "Core/CoreGlobal.h"
 #include "Core/Container.h"
 #include "Core/StatusCode.h"
@@ -7,8 +8,6 @@
 #include <cstdio>
 #include <string>
 #include <memory>
-#include <mutex>
-#include <cassert>
 
 enum class LogLevel
 {
@@ -47,7 +46,7 @@ public:
 	void Write(LogLevel level, const char* functionName, const char* format, ...);
 
 private:
-	// 호출자가 _mutex를 보유한 상태에서 사용한다.
+	// 호출자가 쓰기 락을 보유한 상태에서 사용한다.
 	void WriteRecord(LogLevel level, const char* functionName, const String& message);
 
 	struct FileCloser
@@ -55,7 +54,7 @@ private:
 		void operator()(std::FILE* file) const noexcept;
 	};
 
-	std::mutex _mutex;
+	USE_LOCK;
 	LogLevel _minimumLevel = LogLevel::Info;
 	bool _isConsoleEnabled = true;
 	std::unique_ptr<std::FILE, FileCloser> _file;

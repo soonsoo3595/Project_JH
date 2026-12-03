@@ -41,6 +41,8 @@ public:
 		SEND_BUFFER_CHUNK_SIZE = 6000 
 	};
 
+	CORE_STATIC_ASSERT(SEND_BUFFER_CHUNK_SIZE > 0, "송신 청크 크기는 양수여야 합니다.");
+
 	SendBufferChunk() = default;
 	SendBufferChunk(const SendBufferChunk&) = delete;
 	SendBufferChunk& operator=(const SendBufferChunk&) = delete;

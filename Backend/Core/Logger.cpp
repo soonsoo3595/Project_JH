@@ -243,7 +243,7 @@ StatusCode Logger::Init(LogOutput output, LogLevel minimumLevel,
 			return StatusCode::SC_LOG_FILE_OPEN_FAILED;
 		}
 	}
-	const std::lock_guard<std::mutex> lock(_mutex);
+	WRITE_LOCK;
 	_file.swap(newFile);
 	_minimumLevel = minimumLevel;
 	_isConsoleEnabled = output != LogOutput::File;
@@ -256,7 +256,7 @@ void Logger::SetMinimumLevel(LogLevel minimumLevel)
 	{
 		return;
 	}
-	const std::lock_guard<std::mutex> lock(_mutex);
+	WRITE_LOCK;
 	_minimumLevel = minimumLevel;
 }
 
@@ -266,7 +266,7 @@ void Logger::Log(LogLevel level, const String& message, const char* functionName
 	{
 		return;
 	}
-	const std::lock_guard<std::mutex> lock(_mutex);
+	WRITE_LOCK;
 	if (level < _minimumLevel)
 	{
 		return;
@@ -280,7 +280,7 @@ void Logger::Write(LogLevel level, const char* functionName, const char* format,
 	{
 		return;
 	}
-	const std::lock_guard<std::mutex> lock(_mutex);
+	WRITE_LOCK;
 	if (level < _minimumLevel)
 	{
 		return;

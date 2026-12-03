@@ -3,12 +3,12 @@
 #include "Core/Memory.h"
 #include "Core/CoreGlobal.h"
 
-#include <cassert>
+#include "Core/CoreMacro.h"
 #include <malloc.h>
 
 void* BaseAllocator::Alloc(std::size_t size, std::size_t alignment) noexcept
 {
-	assert(alignment > 0 && (alignment & (alignment - 1)) == 0);
+	CORE_ASSERT(alignment > 0 && (alignment & (alignment - 1)) == 0);
 	if (alignment > MEMORY_ALLOCATION_ALIGNMENT)
 	{
 		return ::_aligned_malloc(size == 0 ? 1 : size, alignment);
@@ -29,7 +29,7 @@ void BaseAllocator::Release(void* ptr, std::size_t alignment) noexcept
 
 void* StompAllocator::Alloc(std::size_t size, std::size_t alignment) noexcept
 {
-	assert(alignment > 0 && (alignment & (alignment - 1)) == 0);
+	CORE_ASSERT(alignment > 0 && (alignment & (alignment - 1)) == 0);
 	if (alignment < MEMORY_ALLOCATION_ALIGNMENT)
 	{
 		alignment = MEMORY_ALLOCATION_ALIGNMENT;
@@ -97,7 +97,7 @@ void StompAllocator::Release(void* ptr, std::size_t) noexcept
 
 void* PoolAllocator::Alloc(std::size_t size, std::size_t alignment)
 {
-	assert(alignment > 0 && (alignment & (alignment - 1)) == 0);
+	CORE_ASSERT(alignment > 0 && (alignment & (alignment - 1)) == 0);
 	if (alignment > MEMORY_ALLOCATION_ALIGNMENT)
 	{
 		return ::_aligned_malloc(size == 0 ? 1 : size, alignment);

@@ -12,11 +12,12 @@
 #define WRITE_LOCK WRITE_LOCK_IDX(0)
 
 
-// 컴파일 시점 검사. 실패하면 메시지와 함께 컴파일 오류가 발생한다.
+// 타입·sizeof·alignof·고정 상수 등 컴파일 시점에 확정되는 조건을 검사한다.
 #define CORE_STATIC_ASSERT(expr, message) static_assert((expr), message)
 
 // Debug·Release 모두 조건을 한 번 평가한다. 내부 전제 위반 시 진단 후 즉시 종료한다.
 // 정상 실행 중 발생할 수 있는 실패는 StatusCode로 처리한다.
+// 필수 함수 호출은 먼저 실행하고, 반환값만 검사한다.
 #define CORE_ASSERT(expr) \
 	do \
 	{ \

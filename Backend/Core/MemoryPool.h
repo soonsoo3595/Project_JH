@@ -28,6 +28,11 @@ struct alignas(MEMORY_ALLOCATION_ALIGNMENT) MemoryHeader : public SLIST_ENTRY
 	std::size_t allocSize = 0;
 };
 
+CORE_STATIC_ASSERT(alignof(MemoryHeader) >= MEMORY_ALLOCATION_ALIGNMENT,
+	"메모리 헤더는 SLIST 정렬을 만족해야 합니다.");
+CORE_STATIC_ASSERT(sizeof(MemoryHeader) % MEMORY_ALLOCATION_ALIGNMENT == 0,
+	"메모리 헤더 뒤의 사용자 데이터도 정렬되어야 합니다.");
+
 class alignas(MEMORY_ALLOCATION_ALIGNMENT) MemoryPool final
 {
 public:
@@ -49,3 +54,6 @@ private:
 	Atomic<std::size_t>		_useCount{0};		// 사용중인 메모리 수
 	Atomic<std::size_t>		_reserveCount{0};	// 보관중인 메모리 수
 };
+
+CORE_STATIC_ASSERT(alignof(MemoryPool) >= MEMORY_ALLOCATION_ALIGNMENT,
+	"메모리 풀은 SLIST 헤더의 정렬을 만족해야 합니다.");

@@ -1,6 +1,6 @@
 ﻿#include "Core/Memory.h"
 
-#include <cassert>
+#include "Core/CoreMacro.h"
 #include <limits>
 #include <malloc.h>
 
@@ -19,7 +19,7 @@ Memory::Memory() : _pools(POOL_COUNT), _poolTable(MAX_ALLOC_SIZE + 1, nullptr)
 		}
 		size += size < 1024 ? 32 : (size < 2048 ? 128 : 256);
 	}
-	assert(poolIndex == POOL_COUNT);
+	CORE_ASSERT(poolIndex == POOL_COUNT);
 }
 
 void* Memory::Allocate(std::size_t size) noexcept
@@ -53,7 +53,7 @@ void Memory::Release(void* ptr) noexcept
 	}
 
 	MemoryHeader* header = MemoryHeader::DetachHeader(ptr);
-	assert(header->allocSize >= sizeof(MemoryHeader));
+	CORE_ASSERT(header->allocSize >= sizeof(MemoryHeader));
 	const std::size_t allocSize = header->allocSize;
 	if (allocSize > MAX_ALLOC_SIZE)
 	{
