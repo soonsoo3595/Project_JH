@@ -42,10 +42,17 @@ public:
 	// 소켓 종료 후에도 남은 I/O의 완료 처리까지 세션과 버퍼를 유지해야 한다.
 	StatusCode					CloseSocket();
 
+	StatusCode					Send(SendBufferRef sendBuffer);
 	StatusCode					Connect();
 	StatusCode					Disconnect();
 
+protected:
+	// 처리한 바이트 수를 반환한다. 기본 구현은 받은 데이터를 모두 소비한다.
+	virtual int32 OnRecv(BYTE* buffer, int32 length);
+	virtual void OnSend(int32 length);
+
 private:
+	void HandleError();
 	StatusCode					RegisterConnect();
 	StatusCode					RegisterDisconnect();
 	StatusCode					RegisterRecv();

@@ -4,6 +4,8 @@
 #include "Core/SocketUtils.h"
 #include "Core/Service.h"
 #include "Core/Logger.h"
+#include "Core/SendBuffer.h"
+#include <limits>
 
 Session::Session() : _recvBuffer(BUFFER_SIZE)
 {
@@ -55,6 +57,7 @@ StatusCode Session::Init()
 
 StatusCode Session::CloseSocket()
 {
+	WRITE_LOCK;
 	return SocketUtils::CloseSocket(_socket);
 }
 
@@ -90,11 +93,25 @@ void Session::Dispatch(IocpEvent* iocpEvent, DWORD numOfBytes, DWORD error)
 			break;
 
 		case IocpEventType::Recv:
-			result = ProcessRecv(numOfBytes);
-			break;
-
 		case IocpEventType::Send:
-			result = ProcessSend(numOfBytes);
+			if (error != ERROR_SUCCESS)
+			{
+				if (error != ERROR_OPERATION_ABORTED)
+				{
+					LOG_ERROR("세션 송수신 완료 실패: Windows 오류=%lu", error);
+				}
+				HandleError();
+				if (iocpEvent->GetEventType() == IocpEventType::Send)
+				{
+					WRITE_LOCK;
+					_sendEvent.sendBuffers.clear();
+					_sendEvent.sendOffset = 0;
+					_isSending.store(false);
+				}
+				return;
+			}
+			result = iocpEvent->GetEventType() == IocpEventType::Recv
+				? ProcessRecv(static_cast<int32>(numOfBytes)) : ProcessSend(static_cast<int32>(numOfBytes));
 			break;
 
 		default:
@@ -114,6 +131,7 @@ StatusCode Session::Connect()
 
 StatusCode Session::Disconnect()
 {
+	WRITE_LOCK;
 	return RegisterDisconnect();
 }
 
@@ -186,12 +204,106 @@ StatusCode Session::RegisterDisconnect()
 
 StatusCode Session::RegisterRecv()
 {
-	return StatusCode::SC_SUCCESS;
+	StatusCode result = StatusCode::SC_SUCCESS;
+	{
+		WRITE_LOCK;
+		if (IsConnected() == false || _isDisconnecting.load())
+		{
+			return StatusCode::SC_NET_NOT_CONNECTED;
+		}
+		if (_recvBuffer.GetFreeSize() == 0)
+		{
+			result = StatusCode::SC_BUFFER_INSUFFICIENT_SPACE;
+		}
+		else
+		{
+			_recvEvent.Init();
+			_recvEvent.SetOwner(shared_from_this());
+			WSABUF buffer{};
+			buffer.buf = reinterpret_cast<char*>(_recvBuffer.GetWritePos());
+			buffer.len = static_cast<ULONG>(_recvBuffer.GetFreeSize());
+			DWORD flags = 0;
+			if (::WSARecv(_socket, &buffer, 1, nullptr, &flags, &_recvEvent, nullptr) == SOCKET_ERROR
+				&& ::WSAGetLastError() != WSA_IO_PENDING)
+			{
+				_recvEvent.SetOwner(nullptr);
+				result = StatusCode::SC_NET_RECV_FAILED;
+			}
+		}
+	}
+	if (result != StatusCode::SC_SUCCESS)
+	{
+		HandleError();
+	}
+	return result;
 }
 
 StatusCode Session::RegisterSend()
 {
-	return StatusCode::SC_SUCCESS;
+	StatusCode result = StatusCode::SC_SUCCESS;
+	{
+		WRITE_LOCK;
+		if (IsConnected() == false || _isDisconnecting.load())
+		{
+			_sendEvent.sendBuffers.clear();
+			_sendEvent.sendOffset = 0;
+			_isSending.store(false);
+			return StatusCode::SC_SUCCESS;
+		}
+
+		// 한 요청의 버퍼 수와 총 바이트 수를 제한한다.
+		if (_sendEvent.sendBuffers.empty())
+		{
+			int32 writeSize = 0;
+			while (_sendQueue.empty() == false && _sendEvent.sendBuffers.size() < 64)
+			{
+				SendBufferRef buffer = _sendQueue.front();
+				if (buffer->GetDataSize() > (std::numeric_limits<int32>::max)() - writeSize)
+				{
+					break;
+				}
+				writeSize += buffer->GetDataSize();
+				_sendEvent.sendBuffers.push_back(buffer);
+				_sendQueue.pop();
+			}
+		}
+		if (_sendEvent.sendBuffers.empty())
+		{
+			_isSending.store(false);
+			return StatusCode::SC_SUCCESS;
+		}
+
+		_sendEvent.Init();
+		Vector<WSABUF> wsaBuffers;
+		wsaBuffers.reserve(_sendEvent.sendBuffers.size());
+		for (std::size_t index = 0; index < _sendEvent.sendBuffers.size(); ++index)
+		{
+			SendBufferRef buffer = _sendEvent.sendBuffers[index];
+			const int32 offset = index == 0 ? _sendEvent.sendOffset : 0;
+			WSABUF nativeBuffer{};
+			// WSASend는 const 포인터를 받지 않지만 완료된 SendBuffer 데이터는 수정하지 않는다.
+			nativeBuffer.buf = reinterpret_cast<char*>(const_cast<BYTE*>(buffer->GetData())) + offset;
+			nativeBuffer.len = static_cast<ULONG>(buffer->GetDataSize() - offset);
+			wsaBuffers.push_back(nativeBuffer);
+		}
+		_sendEvent.SetOwner(shared_from_this());
+		if (::WSASend(_socket, wsaBuffers.data(), static_cast<DWORD>(wsaBuffers.size()),
+			nullptr, 0, &_sendEvent, nullptr) == SOCKET_ERROR && ::WSAGetLastError() != WSA_IO_PENDING)
+		{
+			_sendEvent.SetOwner(nullptr);
+			_sendEvent.sendBuffers.clear();
+			_sendEvent.sendOffset = 0;
+			result = StatusCode::SC_NET_SEND_FAILED;
+		}
+		// 성공·Pending이면 다른 워커가 이미 완료를 처리할 수 있으므로 이벤트를 다시 읽지 않는다.
+	}
+	if (result != StatusCode::SC_SUCCESS)
+	{
+		HandleError();
+		WRITE_LOCK;
+		_isSending.store(false);
+	}
+	return result;
 }
 
 StatusCode Session::ProcessConnect()
@@ -219,6 +331,11 @@ StatusCode Session::ProcessDisconnect()
 {
 	_isConnected.store(false);
 	_isDisconnecting.store(false);
+	{
+		WRITE_LOCK;
+		Queue<SendBufferRef> empty;
+		_sendQueue.swap(empty);
+	}
 
 	std::shared_ptr<Service> servicePtr = GetService();
 	if (servicePtr == nullptr)
@@ -237,10 +354,95 @@ StatusCode Session::ProcessDisconnect()
 
 StatusCode Session::ProcessRecv(int32 numOfBytes)
 {
-	return StatusCode::SC_SUCCESS;
+	if (IsConnected() == false || _isDisconnecting.load())
+	{
+		return StatusCode::SC_SUCCESS;
+	}
+	if (numOfBytes == 0)
+	{
+		HandleError();
+		return StatusCode::SC_SUCCESS;
+	}
+	StatusCode result = _recvBuffer.OnWrite(numOfBytes);
+	if (result == StatusCode::SC_SUCCESS)
+	{
+		const int32 dataSize = _recvBuffer.GetDataSize();
+		const int32 processLength = OnRecv(_recvBuffer.GetReadPos(), dataSize);
+		result = _recvBuffer.OnRead(processLength);
+	}
+	if (result != StatusCode::SC_SUCCESS)
+	{
+		HandleError();
+		return result;
+	}
+	_recvBuffer.OnInit();
+	return IsConnected() && _isDisconnecting.load() == false ? RegisterRecv() : StatusCode::SC_SUCCESS;
 }
 
 StatusCode Session::ProcessSend(int32 numOfBytes)
 {
-	return StatusCode::SC_SUCCESS;
+	const StatusCode result = _sendEvent.OnSend(numOfBytes);
+	if (result != StatusCode::SC_SUCCESS)
+	{
+		HandleError();
+		WRITE_LOCK;
+		_sendEvent.sendBuffers.clear();
+		_sendEvent.sendOffset = 0;
+		_isSending.store(false);
+		return result;
+	}
+	OnSend(numOfBytes);
+	return RegisterSend();
+}
+
+StatusCode Session::Send(SendBufferRef sendBuffer)
+{
+	if (sendBuffer == nullptr || sendBuffer->IsClosed() == false || sendBuffer->GetDataSize() <= 0)
+	{
+		return StatusCode::SC_NET_INVALID_ARGUMENT;
+	}
+	bool registerSend = false;
+	{
+		WRITE_LOCK;
+		if (IsConnected() == false || _isDisconnecting.load())
+		{
+			return StatusCode::SC_NET_NOT_CONNECTED;
+		}
+		_sendQueue.push(sendBuffer);
+		registerSend = _isSending.exchange(true) == false;
+	}
+	return registerSend ? RegisterSend() : StatusCode::SC_SUCCESS;
+}
+
+int32 Session::OnRecv(BYTE*, int32 length)
+{
+	return length;
+}
+
+void Session::OnSend(int32)
+{
+}
+
+void Session::HandleError()
+{
+	SessionRef keepAlive = static_pointer_cast<Session>(shared_from_this());
+	{
+		WRITE_LOCK;
+		Queue<SendBufferRef> empty;
+		_sendQueue.swap(empty);
+	}
+	const StatusCode result = Disconnect();
+	if (result == StatusCode::SC_SUCCESS || result == StatusCode::SC_NET_NOT_CONNECTED
+		|| result == StatusCode::SC_NET_DISCONNECT_IN_PROGRESS)
+	{
+		return;
+	}
+
+	// DisconnectEx 즉시 실패는 완료 통지가 없으므로 소켓을 닫고 서비스 등록도 제거한다.
+	const StatusCode closeResult = CloseSocket();
+	const StatusCode removeResult = ProcessDisconnect();
+	if (closeResult != StatusCode::SC_SUCCESS || removeResult != StatusCode::SC_SUCCESS)
+	{
+		LOG_ERROR("송수신 실패 후 정리 실패: 소켓=%s, 세션=%s", GetStatusMessage(closeResult), GetStatusMessage(removeResult));
+	}
 }
