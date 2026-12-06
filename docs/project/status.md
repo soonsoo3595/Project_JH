@@ -1,9 +1,13 @@
 # Project JH 현재 상태
 
-최종 갱신: 2026-12-04 (Asia/Seoul)
+최종 갱신: 2026-12-07 (Asia/Seoul)
 상태 관리: 현재 PM 채팅
 
 ## 현재 단계
+
+2026-12-07 사용자 명시 승인으로 이전 Session.cpp를 참고한 Recv/Send 이식을 완료했다. Session::Send·WSARecv/WSASend, protected OnRecv/OnSend와 SendEvent의 데이터 보관·부분 완료 커서를 추가했다. 수신 0·RST·즉시/비동기 오류·소비 길이 오류·버퍼 포화를 처리하고 최대 64버퍼·int32 합산을 적용한다. 같은 Session 락으로 등록/CloseSocket/Disconnect를 직렬화하며 실패 종료와 DisconnectEx 즉시 실패 fallback을 제공한다. IOCP의 Owner 해제 계약은 유지한다. 기본 OnRecv는 받은 데이터를 전부 소비하며 Main의 기본 Session은 에코하지 않는다. PacketSession·패킷 헤더·Protobuf와 다른 콜백은 이번 범위에 포함하지 않았다.
+
+백엔드 보고 기준 전체 작업 소스 및 HEAD 2add4d3에 이번 제품 7파일만 적용한 독립 선별 소스 모두 Debug/Release 전체 빌드·CTest 각 11/11이 통과했다. 로컬 검사에서 바이너리 에코 200개·배치·4생산자/2완료 워커·합성 부분 완료 커서·EOF/RST·즉시 송수신 실패·소비 길이 오류·포화·weak 수명 회수를 확인했다. OS 부분 송신 강제·정상 종료/재사용·역압·성능·장기 스트레스는 미실행이다. 중간 Debug backend_service 종료에서 MemoryPool 미반납 Assert가 한 번 발생했으나 단독 5회·임시 진단 100회 재현되지 않았고 진단 바이트 복원 후 최종 전체/독립 검사는 통과했다. 원인은 미확정이며 README에 기록했다. 기존 Listener 재귀/종료 경합과 ServiceStop·종합 정상 종료는 보류한다. 백엔드는 이번 제품/관련 문서만 선별 커밋·push를 요청할 예정이며 앞선 미커밋 메모리 정책·Types 변경은 제외·보존한다. PM은 공개 API와 검증 보고를 대조했으며 빌드·실행·추가 리뷰는 수행하지 않았다.
 
 2026-12-04 후속 사용자 명시 승인으로 JobQueue::Execute의 keepAlive 한 줄을 복원하고 두 Main의 작업 큐·타이머를 연결했다. Push에는 수명 유지 참조를 추가하지 않았다. 워커는 Dispatch(10ms) → 타임아웃 정상 처리 → DistributeReservedJobs → LEndTickCount=현재+10ms → DoGlobalQueueWork 순서로 실행한다. 아래 수명 문제·Main 미연결에 따른 보류 기록은 수정 전 이력이며 해당 차단 문제는 재검증으로 해소했다.
 
