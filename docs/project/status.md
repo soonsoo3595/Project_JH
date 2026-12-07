@@ -1,13 +1,25 @@
 # Project JH 현재 상태
 
-최종 갱신: 2026-12-07 (Asia/Seoul)
+최종 갱신: 2026-12-08 (Asia/Seoul)
 상태 관리: 현재 PM 채팅
 
 ## 현재 단계
 
+2026-12-08 후속 사용자 지정으로 Service::Broadcast(SendBufferRef), Session::OnConnected/OnDisconnected와 세션별 상대 주소를 추가했다. Broadcast는 READ_LOCK에서 현재 세션 목록을 복사한 뒤 잠금 밖에서 모든 Send를 시도하고 첫 실패 코드 또는 성공을 반환한다. 일부 실패 롤백·원격 수신 보장은 없다. OnConnected는 등록/연결 상태 설정 후 첫 Recv 전에, OnDisconnected는 상태 해제/미제출 큐 정리 후 RemoveSession 전에 잠금 밖에서 호출한다. 기본 콜백은 비어 있고 OnConnected에서 Disconnect하면 첫 Recv를 생략한다. 클라이언트는 Init에서 서버 주소를 저장하고 서버는 Accept 컨텍스트 갱신 후 상대 주소를 조회·저장한다. 주소 조회 실패 세션은 게시하지 않고 다음 Accept를 등록한다. GetAddress는 연결 중 읽기 전용 계약이다.
+
+백엔드 보고 기준 현재 Debug/Release 전체 빌드·CTest 각 11/11이 통과했다. 실제 두 클라이언트 전체 송신·한 서버 세션 소켓 종료 직후 첫 실패 반환/다른 대상 송신 지속·서비스 정리 재진입·OnConnected 안의 Send·양쪽 콜백 상태/횟수·상대 IP/포트를 검증했다. 기존 패킷·송수신 검사는 유지했고 새 경고는 없으며 기존 Listener C4100은 남았다. 정상 종료·Listener 기존 위험·원인 미확정 MemoryPool 이력은 보류한다. README·로컬 로그를 갱신했고 기존 변경을 보존했다. 이번 사용자 커밋·push 요청이 없어 Git에는 요청하지 않았다. PM은 공개 선언을 대조했으며 빌드·실행·별도 리뷰는 수행하지 않았다.
+
+2026-12-08 사용자 요청으로 PacketHeader·PacketSession을 이식하고 별도 승인으로 SendEvent::OnSend 로직을 Session::ProcessSend로 이동했다. 헤더는 uint16 size(헤더 포함)·id의 4바이트이며 원본의 Windows 리틀 엔디안 호스트 순서를 유지한다. PacketSession은 OnRecv final·순수 가상 OnRecvPacket·GetPacketSessionRef와 PacketSessionRef를 제공한다. 미완성 패킷은 남기고 선언된 size가 4 미만이면 -1을 반환해 기존 수신 실패 종료 경로로 전달한다. 비정렬 헤더는 memcpy로 읽는다. SendEvent는 버퍼 참조·offset 데이터만 유지하고 기존 Session OnRecv/OnSend 콜백은 유지한다. Main 팩토리·Protobuf는 변경하지 않았다.
+
+백엔드 보고 기준 현재 작업 소스 Debug/Release 전체 빌드·최종 CTest 각 11/11이 통과했다. 파서를 직접 호출해 분할·병합·미완성 꼬리·비정렬·4바이트 전용·최대 65535·잘못된 길이 0~3과 Ref를 확인했고 기존 실제 TCP 검사도 통과했다. ProcessSend는 실제 OS 완료 후 바이트 수를 작게 합성해 커서·버퍼 경계·해제·재등록을 검사하고 0/과대 완료의 종료를 확인했다. OS 실제 부분 완료 강제·패킷 프레이밍의 실제 TCP 왕복 검증은 미수행이다. 이전 원인 미확정 MemoryPool Assert와 Listener·정상 종료 보류는 유지한다. 기존 할당자/Types 서식 변경은 보존했으며 이번 커밋·push 요청이 없어 Git에는 전달하지 않았다. PM은 헤더·파서 API를 대조했으며 빌드·실행·별도 리뷰는 수행하지 않았다.
+
 2026-12-07 사용자 명시 승인으로 이전 Session.cpp를 참고한 Recv/Send 이식을 완료했다. Session::Send·WSARecv/WSASend, protected OnRecv/OnSend와 SendEvent의 데이터 보관·부분 완료 커서를 추가했다. 수신 0·RST·즉시/비동기 오류·소비 길이 오류·버퍼 포화를 처리하고 최대 64버퍼·int32 합산을 적용한다. 같은 Session 락으로 등록/CloseSocket/Disconnect를 직렬화하며 실패 종료와 DisconnectEx 즉시 실패 fallback을 제공한다. IOCP의 Owner 해제 계약은 유지한다. 기본 OnRecv는 받은 데이터를 전부 소비하며 Main의 기본 Session은 에코하지 않는다. PacketSession·패킷 헤더·Protobuf와 다른 콜백은 이번 범위에 포함하지 않았다.
 
 백엔드 보고 기준 전체 작업 소스 및 HEAD 2add4d3에 이번 제품 7파일만 적용한 독립 선별 소스 모두 Debug/Release 전체 빌드·CTest 각 11/11이 통과했다. 로컬 검사에서 바이너리 에코 200개·배치·4생산자/2완료 워커·합성 부분 완료 커서·EOF/RST·즉시 송수신 실패·소비 길이 오류·포화·weak 수명 회수를 확인했다. OS 부분 송신 강제·정상 종료/재사용·역압·성능·장기 스트레스는 미실행이다. 중간 Debug backend_service 종료에서 MemoryPool 미반납 Assert가 한 번 발생했으나 단독 5회·임시 진단 100회 재현되지 않았고 진단 바이트 복원 후 최종 전체/독립 검사는 통과했다. 원인은 미확정이며 README에 기록했다. 기존 Listener 재귀/종료 경합과 ServiceStop·종합 정상 종료는 보류한다. 백엔드는 이번 제품/관련 문서만 선별 커밋·push를 요청할 예정이며 앞선 미커밋 메모리 정책·Types 변경은 제외·보존한다. PM은 공개 API와 검증 보고를 대조했으며 빌드·실행·추가 리뷰는 수행하지 않았다.
+
+2026-12-07 추가 사용자 명시 요청으로 StlAllocator의 타입 별칭은 value_type만 유지했다. pointer/const_pointer/size_type/difference_type·rebind와 propagate_on_container_move_assignment를 제거하고 함수와 내부 표현에 T*·std::size_t를 직접 사용한다. allocator_traits의 기본 추론을 사용하며 상태 없는 현재 할당자의 비교 동등성은 유지한다. 이동 대입 전파 특성은 기본 false다. 백엔드 보고 기준 Debug/Release 전체 빌드와 컨테이너·메모리를 포함한 CTest 각 10/10이 통과했다. 기존 사용자 Types.h와 직전 MakeShared 변경은 보존했고 새 커밋·push는 미수행이다. PM은 할당자 선언을 대조했으며 빌드·실행은 재수행하지 않았다.
+
+2026-12-07 사용자 명시 요청으로 Memory.h 일반 MakeShared의 StlAllocator 인자를 제거했다. 객체는 Xnew/Xdelete·공통 Allocator를 사용하고 shared_ptr 제어 블록은 표준 할당자를 사용한다. 청크·ObjectPool의 앞선 제어 블록 선택과 일치시켰으며 Memory.md를 갱신했다. 아래 일반 MakeShared 제어 블록의 공통 할당자 적용 설명은 변경 전 이력이다. 백엔드 보고 기준 Debug/Release 전체 빌드·CTest 각 10/10이 통과했으며 기존 C4100/C4324 경고는 유지한다. 사용자 Types.h·cpp.hint 변경은 보존했고 이번 커밋·push는 요청이 없어 미수행이다. PM은 MakeShared 정의와 규약을 대조했으며 빌드·실행은 재수행하지 않았다.
 
 2026-12-04 후속 사용자 명시 승인으로 JobQueue::Execute의 keepAlive 한 줄을 복원하고 두 Main의 작업 큐·타이머를 연결했다. Push에는 수명 유지 참조를 추가하지 않았다. 워커는 Dispatch(10ms) → 타임아웃 정상 처리 → DistributeReservedJobs → LEndTickCount=현재+10ms → DoGlobalQueueWork 순서로 실행한다. 아래 수명 문제·Main 미연결에 따른 보류 기록은 수정 전 이력이며 해당 차단 문제는 재검증으로 해소했다.
 

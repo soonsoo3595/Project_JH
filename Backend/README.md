@@ -1,6 +1,20 @@
 # 백엔드 기본 템플릿
 
-Windows IOCP 백엔드를 만들기 위한 실행 기반이다. 빌드 설정은 C++17로 유지하고 직접 작성하는 코드는 C++11의 문법·표준 라이브러리 범위로 제한한다. 서버는 127.0.0.1:7777에서 수락을 대기하고 테스트 클라이언트는 세션 하나를 생성해 연결을 요청한다. 양쪽 메인은 IOCP Dispatch와 작업 큐·예약 작업 처리를 반복한다. 실제 연결·세션 등록과 세션 단위 바이트 송수신을 구현했다. 패킷 프레이밍·정상 종료·Protobuf·MySQL은 후속 범위다.
+Windows IOCP 백엔드를 만들기 위한 실행 기반이다. 빌드 설정은 C++17로 유지하고 직접 작성하는 코드는 C++11의 문법·표준 라이브러리 범위로 제한한다. 서버는 127.0.0.1:7777에서 수락을 대기하고 테스트 클라이언트는 세션 하나를 생성해 연결을 요청한다. 양쪽 메인은 IOCP Dispatch와 작업 큐·예약 작업 처리를 반복한다. 실제 연결·세션 등록과 세션 단위 바이트 송수신을 구현했다. PacketHeader 기반 패킷 분리도 추가했으며 정상 종료·Protobuf·MySQL은 후속 범위다.
+
+## 전체 송신·연결 콜백·상대 주소 — 2026-12-08
+
+- Service::Broadcast(SendBufferRef)는 Close한 양수 길이 버퍼를 호출 시점의 세션 목록에 송신한다. READ_LOCK 안에서 목록을 복사한 뒤 잠금 밖에서 Send를 호출해 송신 실패 정리가 서비스에 재진입해도 잠금이 겹치지 않도록 한다. 모든 대상에 시도하며 반환값은 첫 실패 StatusCode 또는 SC_SUCCESS다. 성공은 송신 요청 수락이며 원격 수신 완료를 보장하지 않는다. 일부 실패해도 이미 수락된 송신을 롤백하지 않는다.
+- Session에 protected virtual OnConnected/OnDisconnected를 추가했다. OnConnected는 서비스 등록과 연결 상태 설정 후 첫 RegisterRecv 전에 호출한다. 콜백에서 Disconnect했다면 새 수신을 걸지 않는다. OnDisconnected는 연결 상태 해제·미제출 송신 큐 정리 후 서비스 RemoveSession 전에 호출해 원본의 순서를 유지한다. 기본 콜백은 비어 있으며 서비스·세션 잠금 밖에서 호출한다. 콜백은 예외를 전파하지 않고 다른 이벤트 처리와 동시에 실행될 수 있다.
+- Session::_netAddress·SetNetAddress·GetAddress로 상대 IPv4 주소를 보관한다. 클라이언트는 Init에서 서비스의 접속 대상 서버 주소를 복사하고, 서버는 SO_UPDATE_ACCEPT_CONTEXT 성공 후 getpeername 결과를 저장한다. 따라서 OnConnected부터 상대 주소를 조회할 수 있고 OnDisconnected에서도 유지된다. 연결 중 주소를 수정하지 않는다. 조회 실패한 수락 세션은 서비스에 추가하거나 콜백을 호출하지 않고 다음 Accept를 등록한다.
+- 검증: 현재 작업 소스 Debug/Release 전체 빌드·CTest 각 11/11 통과. 실제 로컬 TCP 두 클라이언트에 동일 버퍼 전체 송신, 한 서버 측 소켓을 닫은 직후 Broadcast 실패 반환·다른 대상 송신 지속·정리 재진입, 연결 콜백 안의 Send, 양쪽 콜백의 연결 상태·호출 횟수와 상대 IP/포트를 확인했다. 기존 패킷 파서·송수신·수명 검사도 통과했다. 원인 미확정 MemoryPool 이력과 정상 종료·Listener 보류는 유지한다.
+
+## 패킷 분리와 송신 완료 처리 위치 — 2026-12-08
+
+- 사용자 요청으로 이전 프로젝트의 PacketHeader·PacketSession을 Session.h/cpp에 추가했다. PacketHeader는 uint16 size(헤더 포함 전체 길이)와 uint16 id로 구성된 4바이트이며 원본과 같은 호스트 바이트 순서를 유지한다. 현재 Windows 환경에서는 리틀 엔디안이며 Protobuf 직렬화는 별도 작업이다.
+- PacketSession의 final OnRecv는 완성된 패킷만 OnRecvPacket으로 전달한다. 파생 클래스는 OnRecvPacket(BYTE*, int32)을 구현하며 헤더를 포함한 데이터를 받는다. 포인터는 콜백 안에서만 사용한다. 미완성 데이터는 RecvBuffer에 남기며 size가 헤더보다 작으면 -1을 반환해 기존 수신 오류 경로에서 연결을 종료한다. 정렬되지 않은 헤더는 memcpy로 읽는다. 제품 Main의 기본 Session 팩토리는 그대로다.
+- 사용자 승인으로 추가했던 SendEvent::OnSend를 제거하고 부분 송신 소비 로직을 Session::ProcessSend로 이동했다. SendEvent는 송신 버퍼 참조와 sendOffset만 보관한다. 원본에도 있는 Session::OnRecv/OnSend 콜백은 유지한다.
+- 검증: 현재 작업 소스의 Debug/Release 전체 빌드 및 CTest 각 11/11 통과. 패킷 헤더/본문 분할, 여러 패킷 병합, 미완성 꼬리, 비정렬 시작 위치, 헤더 전용·최대 65535바이트 패킷, 0~3의 잘못된 길이와 PacketSessionRef를 검사했다. 기존 실제 TCP 송수신 검사도 통과했다. 이동한 ProcessSend는 실제 OS 완료를 받은 후 완료 길이를 작게 합성해 커서·버퍼 경계·참조 해제·재등록을 확인하고, 0/과대 완료 길이의 종료 처리를 확인했다. 이는 OS가 실제 부분 송신을 완료하도록 강제한 검사가 아니며 패킷 파서는 직접 호출 검사다. 이전 12/07의 원인 미확정 MemoryPool Assert 및 정상 종료·Listener 보류 사항은 해결됐다고 간주하지 않는다.
 
 ## 세션 바이트 송수신 — 2026-12-07
 
@@ -9,7 +23,7 @@ Windows IOCP 백엔드를 만들기 위한 실행 기반이다. 빌드 설정은
 - 연결 완료 후 RegisterRecv로 WSARecv를 등록한다. 완료된 바이트를 RecvBuffer에 반영하고 OnRecv가 반환한 길이만 소비한 뒤 OnInit 및 재등록한다. OnRecv는 0~전달 길이를 반환해야 한다. 남은 데이터는 다음 수신에 누적한다. 버퍼가 가득 찬 상태에서 더 소비하지 못하면 연결을 종료한다.
 - 파생 Session에서 protected virtual OnRecv(BYTE*, int32), OnSend(int32)를 재정의할 수 있다. 기본 OnRecv는 받은 바이트를 모두 소비하고 OnSend는 아무 작업도 하지 않는다. 제품 Main의 기본 Session은 자동 에코나 테스트 데이터를 보내지 않는다. 콜백은 예외를 전파하지 않고, 다른 세션 이벤트의 콜백과 동시에 실행될 수 있다.
 - Send는 Close가 완료된 양수 길이 SendBufferRef를 받는다. 반환 성공은 송신 큐 수락/비동기 등록이며 상대 수신 완료를 뜻하지 않는다. 버퍼를 게시한 뒤 수정하지 않는다. _isSending으로 세션당 송신 체인을 하나로 유지하며 최대64개·int32 범위의 바이트를 한 요청으로 묶는다. 전체 송신 대기 큐의 용량 제한·역압 정책은 아직 없다.
-- SendEvent는 실제 데이터 참조와 첫 미완료 버퍼의 sendOffset을 보관한다. 완료 바이트만 OnSend로 소비하고 남은 부분을 재등록한다. WSABUF 목록은 원본처럼 호출 지역 변수로 구성하며, Windows가 요청 시 구조체를 캡처한다. 데이터 참조는 실제 완료까지 유지한다. WSASend 후 이벤트 목록을 읽는 원본 로그와 PacketHeader 의존은 가져오지 않았다.
+- SendEvent는 실제 데이터 참조와 첫 미완료 버퍼의 sendOffset을 보관한다. 완료 바이트만 Session::ProcessSend에서 소비하고 남은 부분을 재등록한다. WSABUF 목록은 원본처럼 호출 지역 변수로 구성하며, Windows가 요청 시 구조체를 캡처한다. 데이터 참조는 실제 완료까지 유지한다. WSASend 후 이벤트 목록을 읽는 원본 로그와 PacketHeader 의존은 가져오지 않았다.
 - SC_NET_RECV_FAILED/SC_NET_SEND_FAILED를 추가했다. IOCP가 Owner를 해제하므로 완료 처리에서 다시 해제하지 않는다. 즉시 실패는 등록한 Owner를 반납하고 종료를 요청한다. 오류 완료는 성공 데이터로 처리하지 않는다. 수신0·RST·콜백 처리 길이 오류·버퍼 포화 등은 Disconnect를 요청하며, DisconnectEx 즉시 실패 시 소켓을 닫고 서비스에서 제거한다.
 - 송수신 등록과 CloseSocket/Disconnect 요청은 같은 세션 락으로 직렬화한다. Disconnect 완료 시 아직 제출하지 않은 큐를 버리며 이미 제출한 송신 버퍼는 해당 완료 때 해제한다. TF_REUSE_SOCKET은 유지했지만 세션 풀 재사용·미완료 I/O 전체 회수·서비스 정상 종료는 이번 범위가 아니다. 호출 스레드는 자신이 제출한 overlapped I/O가 완료되기 전에 종료하지 않아야 한다.
 - 검증: 정상 manifest ON 구성, 전체 작업 소스 및 이전 미커밋 할당자/Types 변경을 제외한 독립 송수신 소스 모두 Debug/Release 전체 빌드·CTest 각11/11 통과. 실제 바이너리 에코·200개 큐 순서/배치·4개 생산자와2개 완료 처리 스레드 동시 송수신·EOF·RST·즉시 송수신 실패·잘못된 OnRecv 길이·수신 버퍼 포화·세션 약한 참조 만료를 확인했다. 부분 송신 커서는 인위적인 완료 바이트로 경계/잔여 위치/범위 초과를 검사했으며 OS에서 부분 완료를 강제로 발생시킨 검사는 아니다.

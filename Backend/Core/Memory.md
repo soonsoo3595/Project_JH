@@ -32,7 +32,7 @@ std::shared_ptr<Session> shared = MakeShared<Session>();
 std::vector<int32, StlAllocator<int32>> values;
 ```
 
-`Xnew`와 `Xdelete`는 같은 실제 타입으로 짝지어 사용한다. new/delete나 다른 할당자의 포인터와 혼용하지 않는다. `Xnew`·`Xdelete`·`StlAllocator`는 모두 Allocator 별칭을 사용한다. `MakeShared`는 객체를 Xnew/Xdelete로 관리하고 shared_ptr 제어 블록에도 StlAllocator를 전달한다. 객체와 제어 블록은 별도로 할당된다. 객체는 마지막 강한 참조가 해제될 때 소멸하며 남은 weak_ptr는 제어 블록만 유지한다.
+`Xnew`와 `Xdelete`는 같은 실제 타입으로 짝지어 사용한다. new/delete나 다른 할당자의 포인터와 혼용하지 않는다. `Xnew`·`Xdelete`·`StlAllocator`는 모두 Allocator 별칭을 사용한다. `MakeShared`는 객체를 Xnew/Xdelete로 관리하고 shared_ptr 제어 블록은 표준 할당자를 사용한다. 객체와 제어 블록은 별도로 할당된다. 객체는 마지막 강한 참조가 해제될 때 소멸하며 남은 weak_ptr는 제어 블록만 유지한다.
 
 원시 Allocate/Alloc은 할당 실패 시 nullptr를 반환한다. `Xnew`와 `StlAllocator`는 할당 실패·크기 초과 시 nullptr로 실행을 계속하지 않고 std::abort로 종료한다. 이 모듈에서 직접 throw/try-catch는 사용하지 않는다. 객체 생성자와 표준 컨테이너 자체는 기존 C++ 예외 동작을 유지하며 Xnew는 생성 실패 시 RAII로 원시 블록을 반납한다.
 

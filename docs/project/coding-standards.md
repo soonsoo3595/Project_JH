@@ -1,6 +1,6 @@
 # Project JH 코딩 규약
 
-최종 갱신: 2026-12-04 (Asia/Seoul)
+최종 갱신: 2026-12-07 (Asia/Seoul)
 상태: 이전 프로젝트 규약에서 적용 가능한 항목을 옮긴 초기 문서. 확정 규칙과 제안을 구분한다.
 
 ## 적용 범위
@@ -52,7 +52,7 @@
 
 - JobQueue::Execute는 실행 동안 shared_from_this() 참조를 유지해 콜백이 마지막 외부 참조를 해제해도 큐 수명을 보장한다. 두 제품 Main의 워커는 유한 IOCP 대기 10ms 후 예약 작업 배분·현재 시각 기준 10ms 작업 예산 설정·전역 큐 실행을 수행하며 대기 타임아웃을 정상 처리한다.
 
-- SendBufferManager::Pop의 청크 shared_ptr 제어 블록은 원본 구조에 맞춰 표준 할당자를 사용한다. 청크 객체의 Xnew·반환 삭제자·캐시 수명 계약과 일반 MakeShared의 공통 할당자 정책은 유지한다. ObjectPool 제어 블록은 아래 최신 계약을 따른다.
+- SendBufferManager::Pop의 청크 shared_ptr 제어 블록은 원본 구조에 맞춰 표준 할당자를 사용한다. 청크 객체의 Xnew·반환 삭제자·캐시 수명 계약은 유지한다. 일반 MakeShared도 2026-12-07 사용자 선택에 따라 제어 블록은 표준 할당자를 사용한다. ObjectPool 제어 블록은 아래 최신 계약을 따른다.
 
 - 2026-11-25 승인 범위의 Logger/Service/SendBufferManager/ThreadManager/Session은 USE_LOCK 기반 읽기·쓰기 잠금을 사용한다. 상태 변경·파일 출력 구간은 WRITE_LOCK, 잠금이 필요한 읽기 전용 구간은 READ_LOCK으로 구분한다. 불변 getter·Join의 기존 호출 전제는 유지한다. DeadLockProfiler 내부는 자기 진단 재진입을 피하기 위해 표준 Mutex를 유지하며 Lock 실패 진단은 Logger를 거치지 않고 stderr로 출력한다. TLS는 LLockStack을 LSendBufferChunk보다 먼저 정의해 청크 반납 시 잠금 스택이 살아 있도록 한다. Types의 표준 동기화 별칭은 유지한다.
 
@@ -66,7 +66,7 @@
 
 - Service·ServerService·ClientService 생성자는 SessionFactory를 필수로 받는다. 서비스는 전달받은 팩토리를 복사 보관하며 내부 고정 Session 팩토리를 제공하지 않는다. 빈 팩토리는 Start/CreateSession에서 상태 코드로 거부하며 IOCP 코어 생성 책임은 서비스에 둔다.
 
-- 2026-11-21 승인된 적용 범위에서 객체 생성은 MakeShared 또는 Xnew/Xdelete를 사용한다. MakeShared는 객체와 shared_ptr 제어 블록 모두 공통 Allocator 정책을 사용한다. WString은 StlAllocator<wchar_t> 기반 basic_string으로 Windows UTF-16 경계 처리에 사용하며 일반 텍스트의 UTF-8 규칙은 유지한다. Logger 문자열 입력·파일 경로는 String을 사용한다. Memory 초기화용 컨테이너·MemoryPool 생성과 기반 CRT/OS 할당은 별도 수명·초기화 조건을 따른다.
+- 2026-11-21 승인된 적용 범위에서 객체 생성은 MakeShared 또는 Xnew/Xdelete를 사용한다. MakeShared의 객체는 Xnew/Xdelete로 공통 Allocator 정책을 사용하고 shared_ptr 제어 블록은 표준 할당자를 사용한다. WString은 StlAllocator<wchar_t> 기반 basic_string으로 Windows UTF-16 경계 처리에 사용하며 일반 텍스트의 UTF-8 규칙은 유지한다. Logger 문자열 입력·파일 경로는 String을 사용한다. Memory 초기화용 컨테이너·MemoryPool 생성과 기반 CRT/OS 할당은 별도 수명·초기화 조건을 따른다.
 
 - IOCP 결과는 StatusCode의 SC_IOCP_ 항목으로 구분하며 번호 대역은 사용하지 않는다. IocpCore는 생성자에서 초기화하고 IsInitialized로 확인하며 Register/Dispatch를 제공한다. Init·Close는 private이고 소멸 전에 모든 완료 처리와 워커 합류를 마친다. 완료 포트만 소유하며 소켓·이벤트·버퍼는 완료 처리까지 호출자가 유지한다. IocpEvent는 복사·이동하지 않고 요청 전 SetOwner로 객체 참조를 설정한다. 완료 시 콜백 직전에 이벤트 소유 참조를 비우고 지역 shared_ptr로 콜백 동안 객체 수명을 유지한다. 재요청 시 소유자를 다시 설정하고 완료 통지가 없는 즉시 실패는 호출자가 참조를 해제한다. IocpEvent::Init은 이전 I/O 완료 처리가 끝난 후 호출하며 OVERLAPPED 초기화와 SetOwner(nullptr)를 함께 수행한다. Init 후 I/O 요청 직전에 SetOwner를 설정한다. 정상·실패·취소 완료는 객체 Dispatch의 바이트 수·Windows 원본 오류로 전달하고 패킷 없는 대기 실패·타임아웃과 구분한다. 이벤트 재사용·객체 상태는 호출자가 동기화하며 소멸을 다른 호출과 동시에 실행하지 않는다.
 
