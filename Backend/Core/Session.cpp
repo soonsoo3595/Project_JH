@@ -6,6 +6,7 @@
 #include "Core/Logger.h"
 #include "Core/SendBuffer.h"
 #include <limits>
+#include <cstring>
 
 Session::Session() : _recvBuffer(BUFFER_SIZE)
 {
@@ -381,16 +382,38 @@ StatusCode Session::ProcessRecv(int32 numOfBytes)
 
 StatusCode Session::ProcessSend(int32 numOfBytes)
 {
-	const StatusCode result = _sendEvent.OnSend(numOfBytes);
-	if (result != StatusCode::SC_SUCCESS)
+	uint64 remainingSize = 0;
+	for (SendBufferRef buffer : _sendEvent.sendBuffers)
+	{
+		remainingSize += buffer->GetDataSize();
+	}
+	if (numOfBytes <= 0 || remainingSize < static_cast<uint64>(_sendEvent.sendOffset)
+		|| static_cast<uint64>(numOfBytes) > remainingSize - _sendEvent.sendOffset)
 	{
 		HandleError();
 		WRITE_LOCK;
 		_sendEvent.sendBuffers.clear();
 		_sendEvent.sendOffset = 0;
 		_isSending.store(false);
-		return result;
+		return StatusCode::SC_BUFFER_INVALID_SIZE;
 	}
+
+	// 완료된 바이트만 소비하고 남은 버퍼와 첫 버퍼의 위치를 다음 송신에 사용한다.
+	int32 processedBytes = numOfBytes;
+	std::size_t completedCount = 0;
+	while (processedBytes > 0)
+	{
+		const int32 remaining = _sendEvent.sendBuffers[completedCount]->GetDataSize() - _sendEvent.sendOffset;
+		if (processedBytes < remaining)
+		{
+			_sendEvent.sendOffset += processedBytes;
+			break;
+		}
+		processedBytes -= remaining;
+		++completedCount;
+		_sendEvent.sendOffset = 0;
+	}
+	_sendEvent.sendBuffers.erase(_sendEvent.sendBuffers.begin(), _sendEvent.sendBuffers.begin() + completedCount);
 	OnSend(numOfBytes);
 	return RegisterSend();
 }
@@ -445,4 +468,29 @@ void Session::HandleError()
 	{
 		LOG_ERROR("송수신 실패 후 정리 실패: 소켓=%s, 세션=%s", GetStatusMessage(closeResult), GetStatusMessage(removeResult));
 	}
+}
+
+int32 PacketSession::OnRecv(BYTE* buffer, int32 length)
+{
+	int32 processLength = 0;
+	const int32 headerSize = static_cast<int32>(sizeof(PacketHeader));
+	while (length - processLength >= headerSize)
+	{
+		PacketHeader header;
+		// 앞 패킷 길이에 따라 헤더 위치가 정렬되지 않을 수 있다.
+		std::memcpy(&header, buffer + processLength, sizeof(header));
+		if (header.size < headerSize)
+		{
+			// 잘못된 수신 길이로 전달해 기존 ProcessRecv 오류 처리에서 연결을 종료한다.
+			return -1;
+		}
+		if (length - processLength < header.size)
+		{
+			break;
+		}
+
+		OnRecvPacket(buffer + processLength, header.size);
+		processLength += header.size;
+	}
+	return processLength;
 }

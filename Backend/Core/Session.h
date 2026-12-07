@@ -88,3 +88,26 @@ private:
 	RecvEvent 					_recvEvent;
 	SendEvent 					_sendEvent;
 };
+
+// size는 헤더를 포함한 전체 패킷 길이이며, 원본처럼 호스트 바이트 순서를 사용한다.
+struct PacketHeader
+{
+	uint16 size;
+	uint16 id;
+};
+
+CORE_STATIC_ASSERT(sizeof(PacketHeader) == 4, "패킷 헤더는 4바이트여야 합니다.");
+
+class PacketSession : public Session
+{
+public:
+	PacketSession() = default;
+	virtual ~PacketSession() = default;
+
+	PacketSessionRef GetPacketSessionRef() { return std::static_pointer_cast<PacketSession>(shared_from_this()); }
+
+protected:
+	int32 OnRecv(BYTE* buffer, int32 length) override final;
+	// 헤더를 포함한 패킷이다. buffer는 콜백이 반환되기 전까지만 사용한다.
+	virtual void OnRecvPacket(BYTE* buffer, int32 length) = 0;
+};

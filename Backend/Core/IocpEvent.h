@@ -2,7 +2,6 @@
 
 #include "Types.h"
 #include "Core/Container.h"
-#include "Core/StatusCode.h"
 
 #include <winsock2.h>
 #include <windows.h>
@@ -71,9 +70,6 @@ class SendEvent : public IocpEvent
 {
 public:
 	SendEvent() : IocpEvent(IocpEventType::Send) {}
-
-	// 완료된 바이트만 소비한다. 남은 버퍼와 첫 버퍼의 위치는 다음 송신에 사용한다.
-	StatusCode OnSend(int32 numOfBytes);
 
 	Vector<SendBufferRef> sendBuffers;
 	int32 sendOffset = 0;
