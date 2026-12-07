@@ -189,6 +189,25 @@ void Listener::ProcessAccept(AcceptEvent* acceptEvent)
 		}
 	}
 
+	// Accept 컨텍스트 갱신 후 상대 클라이언트의 실제 IP와 포트를 저장한다.
+	sockaddr_in sockAddress{};
+	int addressSize = sizeof(sockAddress);
+	if (::getpeername(session->GetSocket(), OUT reinterpret_cast<sockaddr*>(&sockAddress), OUT &addressSize) == SOCKET_ERROR)
+	{
+		LOG_ERROR("접속 세션 상대 주소 조회 실패 (Winsock 오류: %d)", ::WSAGetLastError());
+		RegisterAccept(acceptEvent);
+		return;
+	}
+	NetAddress address;
+	const StatusCode addressResult = address.SetAddress(sockAddress);
+	if (addressResult != StatusCode::SC_SUCCESS)
+	{
+		LOG_ERROR("접속 세션 상대 주소 설정 실패: %s", GetStatusMessage(addressResult));
+		RegisterAccept(acceptEvent);
+		return;
+	}
+	session->SetNetAddress(address);
+
 	{
 		StatusCode result = session->ProcessConnect();
 		if (result != StatusCode::SC_SUCCESS)

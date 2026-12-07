@@ -6,6 +6,7 @@
 #include "Core/IocpCore.h"
 #include "Core/IocpEvent.h"
 #include "Core/RecvBuffer.h"
+#include "Core/NetAddress.h"
 
 class Service;
 class IocpEvent;
@@ -25,6 +26,10 @@ public:
 
 	std::shared_ptr<Service>	GetService() const noexcept { return _service.lock(); }
 	void						SetService(std::shared_ptr<Service> service) noexcept { _service = service; }
+
+	// 연결 완료 콜백 전에 설정한다. 연결 중에는 주소를 변경하지 않는다.
+	void						SetNetAddress(NetAddress address) noexcept { _netAddress = address; }
+	NetAddress					GetAddress() const noexcept { return _netAddress; }
 
 	uint64						GetSessionId() const noexcept { return _sessionId; }
 	SOCKET						GetSocket() const noexcept { return _socket; }
@@ -47,6 +52,8 @@ public:
 	StatusCode					Disconnect();
 
 protected:
+	virtual void OnConnected() {}
+	virtual void OnDisconnected() {}
 	// 처리한 바이트 수를 반환한다. 기본 구현은 받은 데이터를 모두 소비한다.
 	virtual int32 OnRecv(BYTE* buffer, int32 length);
 	virtual void OnSend(int32 length);
@@ -67,6 +74,7 @@ private:
 	uint64						_sessionId = 0;
 	std::weak_ptr<Service>		_service;
 	SOCKET						_socket = INVALID_SOCKET;
+	NetAddress					_netAddress{};
 
 	Atomic<bool> 				_isConnected = false;
 	Atomic<bool> 				_isConnecting = false;

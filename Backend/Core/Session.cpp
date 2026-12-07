@@ -41,6 +41,7 @@ StatusCode Session::Init()
 
 	if (servicePtr->GetType() == ServiceType::Client)
 	{
+		SetNetAddress(servicePtr->GetAddress());
 		result = SocketUtils::SetReuseAddress(_socket, true);
 		if (result != StatusCode::SC_SUCCESS)
 		{
@@ -325,7 +326,8 @@ StatusCode Session::ProcessConnect()
 	_isConnected.store(true);
 	_isConnecting.store(false);
 
-	return RegisterRecv();
+	OnConnected();
+	return IsConnected() && _isDisconnecting.load() == false ? RegisterRecv() : StatusCode::SC_SUCCESS;
 }
 
 StatusCode Session::ProcessDisconnect()
@@ -343,6 +345,8 @@ StatusCode Session::ProcessDisconnect()
 	{
 		return StatusCode::SC_SERVICE_NOT_FOUND;
 	}
+
+	OnDisconnected();
 
 	const StatusCode result = servicePtr->RemoveSession(static_pointer_cast<Session>(shared_from_this()));
 	if (result != StatusCode::SC_SUCCESS)

@@ -3,6 +3,7 @@
 
 #include "Core/IocpCore.h"
 #include "Core/Session.h"
+#include "Core/SendBuffer.h"
 #include "Core/Listener.h"
 #include "Core/Logger.h"
 #include "Core/Memory.h"
@@ -48,6 +49,35 @@ StatusCode Service::Dispatch(uint32 timeoutMs) const
 {
 	CORE_ASSERT(_iocpCore != nullptr);
 	return _iocpCore->Dispatch(timeoutMs);
+}
+
+StatusCode Service::Broadcast(SendBufferRef sendBuffer)
+{
+	if (sendBuffer == nullptr || sendBuffer->IsClosed() == false || sendBuffer->GetDataSize() <= 0)
+	{
+		return StatusCode::SC_NET_INVALID_ARGUMENT;
+	}
+
+	Vector<SessionRef> sessions;
+	{
+		READ_LOCK;
+		sessions.reserve(_sessions.size());
+		for (const auto& entry : _sessions)
+		{
+			sessions.push_back(entry.second);
+		}
+	}
+
+	StatusCode result = StatusCode::SC_SUCCESS;
+	for (SessionRef session : sessions)
+	{
+		const StatusCode sendResult = session->Send(sendBuffer);
+		if (result == StatusCode::SC_SUCCESS && sendResult != StatusCode::SC_SUCCESS)
+		{
+			result = sendResult;
+		}
+	}
+	return result;
 }
 
 StatusCode Service::CreateSession(OUT SessionRef& session)

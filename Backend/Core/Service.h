@@ -36,6 +36,9 @@ public:
 	StatusCode			Register(IocpObjectRef iocpObject) const;
 	StatusCode			Dispatch(uint32 timeoutMs = INFINITE) const;
 
+	// 호출 시점의 세션 목록에 송신한다. 일부 실패해도 나머지 세션은 계속 시도한다.
+	StatusCode			Broadcast(SendBufferRef sendBuffer);
+
 	StatusCode			CreateSession(OUT SessionRef& session);
 	StatusCode			AddSession(SessionRef session);
 	StatusCode			RemoveSession(SessionRef session);
