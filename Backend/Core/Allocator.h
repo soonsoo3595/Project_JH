@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdlib>
 #include <limits>
-#include <type_traits>
 
 class BaseAllocator
 {
@@ -39,20 +38,12 @@ class StlAllocator
 {
 public:
 	using value_type = T;
-	using pointer = T*;
-	using const_pointer = const T*;
-	using size_type = std::size_t;
-	using difference_type = std::ptrdiff_t;
-	using propagate_on_container_move_assignment = std::true_type;
-
-	template<typename Other>
-	struct rebind { using other = StlAllocator<Other>; };
 
 	StlAllocator() noexcept = default;
 	template<typename Other>
 	StlAllocator(const StlAllocator<Other>&) noexcept {}
 
-	pointer allocate(size_type count)
+	T* allocate(std::size_t count)
 	{
 		if (count > max_size())
 		{
@@ -67,17 +58,17 @@ public:
 		{
 			std::abort();
 		}
-		return static_cast<pointer>(block);
+		return static_cast<T*>(block);
 	}
 
-	void deallocate(pointer ptr, size_type) noexcept
+	void deallocate(T* ptr, std::size_t) noexcept
 	{
 		Allocator::Release(ptr, alignof(T));
 	}
 
-	size_type max_size() const noexcept
+	std::size_t max_size() const noexcept
 	{
-		return (std::numeric_limits<size_type>::max)() / sizeof(T);
+		return (std::numeric_limits<std::size_t>::max)() / sizeof(T);
 	}
 };
 

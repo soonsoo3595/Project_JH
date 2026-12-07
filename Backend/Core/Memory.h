@@ -66,5 +66,5 @@ void Xdelete(Type* object) noexcept
 template<typename Type, typename... Args>
 std::shared_ptr<Type> MakeShared(Args&&... args)
 {
-	return std::shared_ptr<Type>(Xnew<Type>(std::forward<Args>(args)...), &Xdelete<Type>, StlAllocator<Type>());
+	return std::shared_ptr<Type>(Xnew<Type>(std::forward<Args>(args)...), &Xdelete<Type>);
 }
