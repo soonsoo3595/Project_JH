@@ -1,9 +1,27 @@
 # Project JH 현재 상태
 
-최종 갱신: 2026-12-08 (Asia/Seoul)
+최종 갱신: 2026-12-09 (Asia/Seoul)
 상태 관리: 현재 PM 채팅
 
 ## 현재 단계
+
+2026-12-09 현재 단계는 백엔드 초기 기반 구축 완료, 실제 언리얼 연동 검증 대기다. IOCP 접속·세션 송수신/패킷 기반·작업 큐/타이머·공통 메모리/락·Protobuf 의존성과 제품 C++ 생성 경로를 마련했다. 최종 백엔드 보고 기준 Debug/Release 전체 빌드·CTest 각 12/12 및 생성 생략/누락 복구/원본 변경 재생성 검증을 통과했다. 제품 proto는 메시지/enum 없는 기본 틀이므로 실제 메시지 왕복·UE Build Tool/클라이언트 연결·핸들러/Session 연동은 후속 범위다. 정상 종료·ServiceStop·Listener 재귀/종료 경합·과거 원인 미확정 MemoryPool Assert 이력과 성능 미측정은 계속 보류한다.
+
+사용자 명시 승인에 따라 Git 세션이 남은 작업을 커밋·push한 뒤 현재 작업 브랜치를 dev에 통합·push하고 최종 체크아웃을 dev로 전환할 예정이다. 아직 Git 완료 보고는 없으며 완료까지 추적 문서 편집을 중단한다. 아래 개별 항목의 커밋·push 미수행 기록은 당시 이력이다.
+
+2026-12-09 사용자 승인으로 제품 proto 3개의 C++ 자동 생성을 CMake에 연결했다. 같은 vcpkg protobuf::protoc로 한 번에 생성하고 빌드 디렉터리 generated/Protocol에 .pb.h/.pb.cc 6개를 둔다. 원본 3개와 protoc를 DEPENDS로 추적하고 생성 디렉터리도 복구한다. 생성 cc는 Core에서 컴파일하며 generated 공개 include 경로·PCH 제외·Protocol/Generated 그룹을 적용한다. 제품 3개 타깃·필터·Main과 원본 proto 내용은 유지했고 새 라이브러리 타깃·배치 파일은 추가하지 않았다. 아래 제품 자동 코드 생성 미연결 설명은 변경 전 이력이다.
+
+백엔드 보고 기준 manifest ON 구성·Debug/Release 전체 빌드·CTest 각 12/12가 통과했다. 로컬 소비 검사에서 제품 생성 헤더 3개의 공개 include·컴파일을 확인했고 변경 없는 빌드의 생성 생략·생성 폴더 제거 후 6개 복구·Enum.proto 시각 갱신에 따른 6개 재생성을 검사했다. 원본 내용 해시·수정 시각을 복원하고 양 구성 전체 재링크도 확인했다. 원본은 여전히 메시지/enum 없는 기본 틀이므로 제품 직렬화·실제 Protobuf TCP 왕복·UE Build Tool 연결·패킷 핸들러 생성/Session 연결은 미구현이다. 생성물·검사·로그는 Git 제외이며 이번 커밋·push는 미수행이다. 기존 경고와 정상 종료·Listener·과거 원인 미확정 MemoryPool 보류는 유지한다. PM은 CMake 생성·include 설정을 대조했으며 빌드·실행은 재수행하지 않았다.
+
+2026-12-08 사용자 승인으로 제품 Protocol.proto·Enum.proto·Struct.proto를 Shared/Protocol에서 Backend/Protocol로 이동했다. 세 파일 내용의 SHA256은 전후 동일하며 빈 Shared/Protocol·Shared를 제거했다. CMake·README 경로를 갱신하고 Core HEADER_FILE_ONLY·Protocol 그룹 등록은 유지한다. 개요 구조·저장소 기준도 현재 위치로 갱신했으며 아래 Shared 경로 기록은 이동 전 이력이다. 백엔드 보고 기준 manifest ON 재구성·새 위치 protoc 문법 검사·filters XML 세 파일 등록/이전 경로 없음·Debug/Release Core 빌드를 확인했고 실제 VS Backend 폴더 보기의 Protocol 표시도 확인했다. 내용·런타임 변화가 없어 CTest는 재실행하지 않았다. 메시지 정의·제품 자동 코드 생성·세션 연결은 여전히 미구현이며 커밋·push는 미수행이다. PM은 CMake 새 경로와 문서를 대조했다.
+
+2026-12-08 추가 사용자 요청으로 Shared/Protocol/Enum.proto·Struct.proto 기본 파일을 생성했다. 둘 다 proto3·package Protocol과 용도 주석만 있으며 enum/message 타입·필드는 아직 없다. Struct.proto는 공유 데이터를 Protobuf message로 정의할 위치다. 기존 Protocol.proto 원문을 유지하고 CMake에 세 파일을 명시해 Core HEADER_FILE_ONLY·Protocol 그룹으로 등록했다. 백엔드 보고 기준 manifest ON 재구성·세 파일 protoc descriptor 문법 검사·filters XML 등록 3개·Debug/Release Core 빌드와 실제 Visual Studio CMake 대상 뷰의 세 파일 표시를 확인했다. 런타임 변경이 없어 CTest는 재실행하지 않았다. 구체적 메시지·제품 자동 코드 생성·Session 연결과 커밋·push는 후속 범위다. PM은 두 파일과 CMake 목록을 대조했다.
+
+2026-12-08 추가 사용자 승인으로 Shared/Protocol/Protocol.proto 기본 틀을 생성했다. syntax="proto3"·package Protocol만 선언하며 메시지는 아직 없다. CMake에서 Core PRIVATE·HEADER_FILE_ONLY·Protocol source_group으로 등록해 기존 3개 프로젝트 필터의 Core 아래 표시되도록 했다. 제품 C++ 자동 생성·링크·패킷 핸들러·Session 연결은 후속 범위다. 백엔드 보고 기준 manifest ON 재구성·생성 vcxproj/filters XML·protoc descriptor 문법 검사·Debug/Release Core 빌드가 통과했다. 런타임 변경이 없어 이번 CTest는 재실행하지 않았으며 직전 라이브러리 도입의 전체 12/12와 구분한다. 후속 사용자 화면 확인에서 Backend 폴더 보기로는 루트 밖 Shared/Protocol이 보이지 않음을 확인했다. 백엔드가 실제 Visual Studio의 보기 전환 → CMake 대상 뷰 → ProjectJHBackend → jh_backend_core → Protocol에서 Protocol.proto 표시·편집기 열기를 확인했다. 파일 이동·CMake 변경 없이 README 안내만 보완했고 빌드·검사는 재실행하지 않았다. 최초 XML 확인은 실제 화면 검증과 구분하지 못한 안내였으며 이 확인으로 보완했다. 커밋·push는 미수행이다. PM은 파일 내용과 CMake 등록을 대조했다.
+
+2026-12-08 사용자 요청으로 vcpkg manifest의 첫 외부 의존성 protobuf를 추가하고 VS 내장 vcpkg embedded SHA 1460b31b08c42cc2e9ac2c79f45ec8707e2675e2를 builtin-baseline으로 고정했다. 실제 설치는 protobuf 6.33.4#2(상위 v33.4)·abseil 20260107.1#3·utf8-range 6.33.4이며 protoc libprotoc 33.4·생성 C++ 버전 6.33.4를 확인했다. CMake CONFIG 검색과 Core PUBLIC protobuf::libprotobuf 링크로 서버/클라이언트에 전파하고 x64-windows Debug/Release DLL 자동 복사를 확인했다. 라이브러리·도구는 C++17 빌드 설정을 사용하며 직접 작성 코드의 C++11 범위는 유지한다.
+
+백엔드 보고 기준 manifest ON 설치·구성과 Debug/Release 전체 빌드·CTest 각 12/12가 통과했다. Git 제외 ProtobufSmoke.proto/Tests.cpp가 있을 때만 검사를 등록하고 protoc 생성 C++로 한글·uint64·반복 필드 직렬화/역직렬화·잘린 입력 거부·DLL 실행을 확인했다. 생성물·라이브러리·검사는 Git 제외이며 당시 제품 .proto는 미생성이었으며 이후 기본 파일·IDE 등록을 완료했다. 메시지 정의·패킷 생성 도구·핸들러·Session 연결·실제 Protobuf TCP 왕복은 미구현이다. VS 자동 CMake와 수동 구성의 vcpkg 잠금 대기 후 Abseil MSVC 검사 D8050 실패가 있었고 수동 구성 프로세스의 TEMP/TMP만 Backend/out/tmp로 지정한 재시도로 통과했다. 시스템 환경·VS 설치는 유지했다. vcpkg 포트 미사용 변수 protobuf_BUILD_TARGET_LIBPROTOC 및 기존 C4100/C4324 경고는 남았다. 정상 종료·Listener·과거 원인 미확정 MemoryPool 보류는 유지하며 이번 커밋·push는 미수행이다. PM은 manifest·CMake 연결을 대조하고 저장소 기준을 갱신했으며 빌드·실행은 재수행하지 않았다.
 
 2026-12-08 후속 사용자 지정으로 Service::Broadcast(SendBufferRef), Session::OnConnected/OnDisconnected와 세션별 상대 주소를 추가했다. Broadcast는 READ_LOCK에서 현재 세션 목록을 복사한 뒤 잠금 밖에서 모든 Send를 시도하고 첫 실패 코드 또는 성공을 반환한다. 일부 실패 롤백·원격 수신 보장은 없다. OnConnected는 등록/연결 상태 설정 후 첫 Recv 전에, OnDisconnected는 상태 해제/미제출 큐 정리 후 RemoveSession 전에 잠금 밖에서 호출한다. 기본 콜백은 비어 있고 OnConnected에서 Disconnect하면 첫 Recv를 생략한다. 클라이언트는 Init에서 서버 주소를 저장하고 서버는 Accept 컨텍스트 갱신 후 상대 주소를 조회·저장한다. 주소 조회 실패 세션은 게시하지 않고 다음 Accept를 등록한다. GetAddress는 연결 중 읽기 전용 계약이다.
 

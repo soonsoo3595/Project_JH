@@ -87,7 +87,7 @@
 ProjectJH/
 ├── Backend/              # 독립 C++17 IOCP 서버
 │   ├── Core/             # 네트워크, 세션, 비동기 I/O, 스레드
-│   ├── Protocol/         # 패킷 프레이밍·인코딩/디코딩
+│   ├── Protocol/         # 제품 Protobuf 명세(.proto), 패킷 프레이밍·인코딩/디코딩
 │   ├── Services/         # Auth, Matchmaking, GameSession 등
 │   ├── Persistence/      # MySQL 접근 구현
 │   └── CMakeLists.txt
@@ -96,7 +96,6 @@ ProjectJH/
 │   ├── Content/
 │   ├── Config/
 │   └── JHGame.uproject
-├── Shared/Protocol/      # 언어 독립적인 통신 명세(형식은 추후 결정)
 ├── Tests/                # 단위·통합·부하 테스트
 ├── Infrastructure/       # DB 스키마, AWS 배포 설정(후속)
 ├── docs/                 # 운영 규칙, 아키텍처, 의사결정(ADR), 작업·테스트 기록
@@ -112,6 +111,8 @@ ProjectJH/
 > 아래 단계와 완료 기준은 현재 계획을 정리한 초안이며, 개발과 논의 과정에서 언제든지 변경할 수 있다. 확정 일정이나 고정 요구사항으로 취급하지 않는다.
 
 ### M0 — 개발 기반 구축
+
+2026-12-09 현재 백엔드 초기 기반 구축을 완료했고 실제 언리얼 연동 검증을 대기한다. IOCP 송수신·패킷 기반·작업 시스템·Protobuf 의존성과 C++ 자동 생성까지 마련했으며 Debug/Release 전체 검사 각 12/12를 통과했다고 백엔드가 보고했다. 제품 proto 메시지 정의·실제 Protobuf 왕복·UE 연결, 정상 종료와 Listener 등 보류 과제는 [현재 상태](docs/project/status.md)를 따른다.
 
 현재 개발 순서는 **백엔드 기반 검증 후 UE 연동**으로 정했다. 첫 목표는 테스트 클라이언트 2개의 IOCP 서버 접속, TCP + Protobuf 왕복 송수신, 접속 종료·자원 정리를 확인하는 것이다. 로그인·DB·매칭은 이후에 추가한다. 상세 단계는 [백엔드 첫 목표](docs/specs/backend-first-slice.md)를 참고한다. 기존 M0~M5는 계속 변경 가능한 초안이다.
 

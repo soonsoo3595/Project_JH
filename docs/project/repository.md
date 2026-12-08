@@ -1,6 +1,6 @@
 # Project JH 저장소와 작업 관리
 
-최종 갱신: 2026-10-29 (Asia/Seoul)
+최종 갱신: 2026-12-09 (Asia/Seoul)
 
 ## 현재 결정 상태
 
@@ -18,7 +18,7 @@ GitHub 공개 단일 저장소에서 백엔드·UE 프로젝트·문서를 함�
 | --- | --- |
 | Backend/ | 독립 C++17 IOCP 서버 |
 | JHGame/ | UE 클라이언트·Dedicated Server 및 에셋 |
-| Shared/Protocol/ | TCP + Protobuf 통신 명세 |
+| Backend/Protocol/ | TCP + Protobuf 통신 명세 |
 | Tests/ | 해당 변경에 필요한 단위·통합·부하 검증 |
 | Infrastructure/ | DB 스키마·배포 설정 |
 | docs/project/ | 운영 규칙과 전체 상태 |
@@ -42,7 +42,8 @@ GitHub 공개 단일 저장소에서 백엔드·UE 프로젝트·문서를 함�
 - 사용자 위임에 따라 백엔드 세션이 사용자 코드에 맞춘 CMake 소스·타깃 등록과 StatusCode 관리를 담당한다. 관련 빌드·검사는 백엔드에서 수행하고 전체 상태는 PM이 반영한다. Git 커밋·원격·PR 작업은 등록된 Git 채팅과 기존 사용자 요청 범위에 따라 조율한다.
 
 - 독립 백엔드는 CMake로 빌드하고 외부 C++ 라이브러리는 vcpkg manifest 모드의 `vcpkg.json`으로 관리한다. UE는 Unreal 빌드 체계를 사용하며 이번 결정으로 UE 빌드를 CMake로 전환하지 않는다.
-- `Backend/`에 CMakeLists·VS 2026 x64 Debug/Release 프리셋·vcpkg 빈 manifest를 구성했다. CMake 최소 버전은 4.2다. 실제 외부 의존성을 추가할 때 vcpkg baseline과 패키지 버전 고정 정책을 정한다.
+- `Backend/`는 CMakeLists·VS 2026 x64 Debug/Release 프리셋·vcpkg manifest를 사용하며 CMake 최소 버전은 4.2다. 2026-12-08 첫 외부 의존성 protobuf를 추가하고 builtin-baseline을 1460b31b08c42cc2e9ac2c79f45ec8707e2675e2로 고정했다. 현재 설치는 protobuf 6.33.4#2·abseil 20260107.1#3·utf8-range 6.33.4이며 protoc는 libprotoc 33.4다. baseline 변경은 별도 의존성 변경 작업으로 기록한다. find_package(Protobuf CONFIG REQUIRED)와 Core PUBLIC protobuf::libprotobuf 링크로 제품에 전파하며 x64-windows DLL 자동 복사를 사용한다. 직접 작성 코드는 C++11 범위를 유지하고 외부 라이브러리·도구는 프로젝트 C++17 빌드 설정을 따른다. Backend/Protocol의 Protocol.proto·Enum.proto·Struct.proto 기본 틀과 Core IDE 등록을 완료했다. 2026-12-09 제품 C++ 자동 생성·Core 컴파일을 연결했으며 메시지 정의·Session 연결은 후속 범위다.
+- 제품 Protobuf C++ 코드는 CMake 빌드에서 vcpkg protobuf::protoc로 생성한다. Backend/Protocol 원본 세 파일을 추적하고 생성된 .pb.h/.pb.cc는 빌드 디렉터리 generated/Protocol에 두며 Git에서 제외한다. 생성 cc는 Core에서 컴파일하고 공개 generated include 경로로 소비 타깃에서 Protocol/Protocol.pb.h 등을 포함한다. 생성 파일은 PCH를 적용하지 않는다.
 - CI는 GitHub Actions를 사용한다. 초기 범위는 GitHub 제공 Windows 실행 환경에서 백엔드 빌드·테스트 자동화다. 홈서버에 Jenkins나 자체 runner를 설치하는 구성은 채택하지 않았다.
 - 실행 이미지·툴셋·트리거·구체적인 테스트와 결과 보관 정책은 별도 구성 시 정한다. UE 빌드·패키징의 실행 환경은 추후 결정한다.
 - 로컬 Windows 백엔드 템플릿은 Visual Studio 2026·MSVC·Windows SDK에서 빌드를 검증했다. 도구 버전과 결과는 `status.md` 및 `Backend/README.md`를 따른다. UE 5.8의 설치·빌드는 아직 검증하지 않았다.

@@ -1,6 +1,24 @@
 # 백엔드 기본 템플릿
 
-Windows IOCP 백엔드를 만들기 위한 실행 기반이다. 빌드 설정은 C++17로 유지하고 직접 작성하는 코드는 C++11의 문법·표준 라이브러리 범위로 제한한다. 서버는 127.0.0.1:7777에서 수락을 대기하고 테스트 클라이언트는 세션 하나를 생성해 연결을 요청한다. 양쪽 메인은 IOCP Dispatch와 작업 큐·예약 작업 처리를 반복한다. 실제 연결·세션 등록과 세션 단위 바이트 송수신을 구현했다. PacketHeader 기반 패킷 분리도 추가했으며 정상 종료·Protobuf·MySQL은 후속 범위다.
+Windows IOCP 백엔드를 만들기 위한 실행 기반이다. 빌드 설정은 C++17로 유지하고 직접 작성하는 코드는 C++11의 문법·표준 라이브러리 범위로 제한한다. 서버는 127.0.0.1:7777에서 수락을 대기하고 테스트 클라이언트는 세션 하나를 생성해 연결을 요청한다. 양쪽 메인은 IOCP Dispatch와 작업 큐·예약 작업 처리를 반복한다. 실제 연결·세션 등록과 세션 단위 바이트 송수신을 구현했다. PacketHeader 기반 패킷 분리와 Protobuf 라이브러리 연결을 추가했으며 제품 메시지 정의·패킷 핸들러·정상 종료·MySQL은 후속 범위다.
+
+## Protobuf C++ 자동 생성 — 2026-12-09
+
+- Backend/Protocol의 Protocol.proto·Enum.proto·Struct.proto를 빌드 중 protoc로 변환한다. 생성 위치는 현재 빌드 폴더의 generated/Protocol이며 기본 프리셋에서는 Backend/out/build/windows-vs2026/generated/Protocol이다. .pb.h/.pb.cc는 자동 생성물이므로 직접 수정하거나 Git에 추가하지 않는다.
+- 생성된 .pb.cc 세 개는 공통 jh_backend_core에 컴파일한다. 서버·테스트 클라이언트는 기존 Core 링크를 통해 생성 헤더 경로와 Protobuf 런타임을 함께 사용한다. 예: #include "Protocol/Protocol.pb.h", #include "Protocol/Enum.pb.h", #include "Protocol/Struct.pb.h". 생성 파일은 제품 PCH를 사용하지 않으며 Core의 Protocol/Generated 그룹에 표시한다.
+- CMake는 세 원본 파일과 vcpkg의 protobuf::protoc를 생성 규칙의 의존성으로 추적한다. 어느 원본이든 변경되거나 생성 파일이 없으면 세 파일을 함께 변환하고, 변경 없는 빌드에서는 변환을 생략한다. 생성 폴더 자체가 없어도 규칙이 폴더를 다시 만든다. 새 .proto를 추가할 때는 backend_protocol_files 목록에도 등록한다.
+- 현재 원본은 메시지/열거형을 아직 정의하지 않은 기본 틀이다. 제품 패킷 핸들러 생성·Session 연결·실제 Protobuf 네트워크 왕복·UE 빌드 연결은 후속 범위다. 현재 연결은 CMake의 C++ 서버/테스트 클라이언트 기준이다.
+- 검증: manifest ON 구성·Debug/Release 전체 빌드·CTest 각 12/12 통과. 소비 타깃의 로컬 Protobuf 검사에서 제품 생성 헤더 세 개의 include/컴파일을 확인했다. 변경 없는 Core 빌드에서 생성 파일 6개의 수정 시각 유지, 생성 폴더를 검사 백업 위치로 옮긴 뒤 전체 복구, Enum.proto 수정 시각 갱신 시 6개 재생성을 확인했다. 원본 내용/수정 시각은 검사 후 복원했다. 기존 C4100/C4324 경고와 정상 종료·Listener·과거 원인 미확정 MemoryPool 보류 사항은 유지한다.
+
+## Protobuf 라이브러리 연결 — 2026-12-08
+
+- Backend/vcpkg.json에 protobuf 의존성을 추가하고 Visual Studio 내장 vcpkg 기준 SHA `1460b31b08c42cc2e9ac2c79f45ec8707e2675e2`를 builtin-baseline으로 고정했다. 이 기준은 protobuf 패키지 6.33.4#2(상위 릴리스 v33.4), abseil·utf8-range를 선택한다. 라이브러리와 protoc는 같은 vcpkg 기준에서 설치한다. 패키지 소스·생성물·DLL은 Git에 넣지 않는다.
+- CMake의 find_package(Protobuf CONFIG REQUIRED)와 protobuf::libprotobuf 타깃을 사용한다. Core를 사용하는 서버·클라이언트에 include 경로·링크 설정과 구성별 DLL 복사가 전달된다. 기존 windows-vs2026 구성 프리셋을 실행하면 vcpkg가 설치를 수행한다. 첫 구성에는 다운로드와 외부 라이브러리 빌드가 필요하다.
+- Protobuf 및 의존 라이브러리는 C++17을 사용한다. 프로젝트 빌드 설정은 기존 C++17이고 직접 작성하는 코드는 C++11 범위를 유지한다. 생성 코드와 외부 라이브러리에는 이 작성 규칙을 적용하지 않는다. 제품 메시지 정의·패킷 핸들러 생성 도구·Session 연결은 후속 작업이다.
+- 검증: manifest ON 구성·설치 성공, protoc `libprotoc 33.4` 확인, Debug/Release 전체 빌드·CTest 각 12/12 통과. 로컬 검사 전용 .proto에서 C++를 생성하고 한글 문자열·uint64·반복 필드 직렬화/역직렬화와 잘린 입력 거부를 확인했다. 구성별 Protobuf·Abseil DLL 복사 및 실행도 확인했다. 제품 패킷의 네트워크 왕복은 아직 연결하지 않았다. 검사 소스/생성물은 Git 제외다.
+- 첫 의존성 컴파일에서 MSVC D8050이 발생해 해당 구성 프로세스의 TEMP/TMP만 Backend/out/tmp로 지정해 재시도했다. 시스템 환경과 Visual Studio 설치는 변경하지 않았다. vcpkg 포트의 미사용 옵션 경고(protobuf_BUILD_TARGET_LIBPROTOC)와 기존 Listener C4100·검사 C4324는 실패와 구분한다.
+- 제품 프로토콜 원본은 Backend/Protocol/의 Protocol.proto(패킷), Enum.proto(공용 열거형), Struct.proto(공유 데이터 message)로 나눈다. 현재 세 파일 모두 syntax = "proto3"와 package Protocol을 선언한 기본 틀이며 enum·message 정의는 아직 없다. Core 대상에 HEADER_FILE_ONLY로 등록하고 Protocol 소스 그룹에 표시한다. CMake 대상 뷰의 ProjectJHBackend 프로젝트 → jh_backend_core → Protocol에서 편집할 수 있다. Backend 폴더 보기의 Protocol 폴더에서도 같은 원본을 바로 편집할 수 있다. 서버·클라이언트는 이 원본을 공통으로 사용한다. 제품 원본의 C++ 자동 생성·공통 Core 링크는 위 2026-12-09 항목을 따른다. CMake 생성 프로젝트/필터 XML과 protoc 문법 검사, Debug/Release Core 빌드를 확인했다.
+- 출처: [vcpkg 기준 포트](https://github.com/microsoft/vcpkg/blob/1460b31b08c42cc2e9ac2c79f45ec8707e2675e2/ports/protobuf/vcpkg.json), [Protobuf C++17 안내](https://protobuf.dev/news/v30/), [생성 코드와 런타임 버전 계약](https://protobuf.dev/support/cross-version-runtime-guarantee/).
 
 ## 전체 송신·연결 콜백·상대 주소 — 2026-12-08
 
@@ -43,7 +61,7 @@ Windows IOCP 백엔드를 만들기 위한 실행 기반이다. 빌드 설정은
 - `Server/`: `jh_backend_server` 실행 진입점.
 - `TestClient/`: `jh_backend_test_client` 실행 진입점.
 - `Tests/`: 로거·네트워크·IOCP 기본 기능을 확인하는 로컬 전용 테스트. Git에서 제외한다.
-- `vcpkg.json`: manifest 모드 의존성 목록. 현재는 외부 의존성 없이 비워 두었으며 Protobuf는 통신 구현 시 추가한다.
+- `vcpkg.json`: manifest 모드 의존성 목록. Protobuf와 고정 builtin-baseline을 등록했다.
 - `CMakePresets.json`: VS 2026 x64 구성과 Debug·Release 빌드·CTest 실행 설정.
 
 ## 준비와 빌드
