@@ -6,6 +6,8 @@ if(NOT WIN32 OR NOT MSVC)
     message(FATAL_ERROR "ProjectJH backend requires Windows and MSVC.")
 endif()
 
+find_package(Protobuf CONFIG REQUIRED)
+
 add_library(jh_backend_options INTERFACE)
 # 빌드 설정은 C++17로 유지하고 직접 작성하는 코드는 C++11 범위로 제한한다.
 target_compile_features(jh_backend_options INTERFACE cxx_std_17)
@@ -69,8 +71,46 @@ add_library(jh_backend_core STATIC
     Core/WinsockRuntime.cpp
     Core/WinsockRuntime.h
 )
+# 공유 프로토콜 원본을 Core의 Protocol 필터에 표시한다.
+set(backend_protocol_files
+    "${CMAKE_CURRENT_SOURCE_DIR}/Protocol/Protocol.proto"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Protocol/Enum.proto"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Protocol/Struct.proto"
+)
+target_sources(jh_backend_core PRIVATE ${backend_protocol_files})
+set_source_files_properties(${backend_protocol_files} PROPERTIES HEADER_FILE_ONLY TRUE)
+source_group("Protocol" FILES ${backend_protocol_files})
+
+# 생성 파일은 빌드 폴더에 두고 공통 Core에서 한 번 컴파일한다.
+set(backend_protocol_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/Protocol")
+set(backend_protocol_generated_files)
+foreach(protocol_file IN LISTS backend_protocol_files)
+    get_filename_component(protocol_name "${protocol_file}" NAME_WE)
+    list(APPEND backend_protocol_generated_files
+        "${backend_protocol_generated_dir}/${protocol_name}.pb.h"
+        "${backend_protocol_generated_dir}/${protocol_name}.pb.cc"
+    )
+endforeach()
+
+add_custom_command(
+    OUTPUT ${backend_protocol_generated_files}
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${backend_protocol_generated_dir}"
+    COMMAND protobuf::protoc
+        "--cpp_out=${backend_protocol_generated_dir}"
+        "--proto_path=${CMAKE_CURRENT_SOURCE_DIR}/Protocol"
+        ${backend_protocol_files}
+    DEPENDS ${backend_protocol_files} protobuf::protoc
+    COMMENT "Generating C++ protocol sources"
+    VERBATIM
+)
+
+target_sources(jh_backend_core PRIVATE ${backend_protocol_generated_files})
+set_source_files_properties(${backend_protocol_generated_files} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+source_group("Protocol\\Generated" FILES ${backend_protocol_generated_files})
+target_include_directories(jh_backend_core PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/generated")
+
 target_include_directories(jh_backend_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(jh_backend_core PUBLIC jh_backend_options PRIVATE ws2_32 shell32)
+target_link_libraries(jh_backend_core PUBLIC jh_backend_options protobuf::libprotobuf PRIVATE ws2_32 shell32)
 
 add_executable(jh_backend_server Server/Main.cpp)
 target_link_libraries(jh_backend_server PRIVATE jh_backend_core)
@@ -84,6 +124,15 @@ endforeach()
 
 include(CTest)
 if(BUILD_TESTING)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/ProtobufSmokeTests.cpp"
+        AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/ProtobufSmoke.proto")
+        add_executable(jh_backend_protobuf_tests Tests/ProtobufSmokeTests.cpp)
+        target_link_libraries(jh_backend_protobuf_tests PRIVATE jh_backend_core)
+        target_include_directories(jh_backend_protobuf_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+        protobuf_generate(TARGET jh_backend_protobuf_tests LANGUAGE cpp PROTOS Tests/ProtobufSmoke.proto)
+        add_test(NAME backend_protobuf COMMAND jh_backend_protobuf_tests)
+        set_tests_properties(backend_protobuf PROPERTIES TIMEOUT 10)
+    endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/SessionIoTests.cpp")
         add_executable(jh_backend_session_io_tests Tests/SessionIoTests.cpp)
         target_link_libraries(jh_backend_session_io_tests PRIVATE jh_backend_core)
