@@ -1,0 +1,5 @@
+syntax = "proto3";
+
+package Protocol;
+
+// 공용 열거형을 정의한다.

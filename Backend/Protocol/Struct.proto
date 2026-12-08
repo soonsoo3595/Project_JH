@@ -1,0 +1,5 @@
+syntax = "proto3";
+
+package Protocol;
+
+// 여러 패킷에서 공유할 데이터 구조를 message로 정의한다.
