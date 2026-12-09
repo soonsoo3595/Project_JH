@@ -97,7 +97,7 @@ private:
 	SendEvent 					_sendEvent;
 };
 
-// size는 헤더를 포함한 전체 패킷 길이이며, 원본처럼 호스트 바이트 순서를 사용한다.
+// size는 헤더를 포함한 전체 길이. wire의 size/id는 명시적 리틀 엔디안이다.
 struct PacketHeader
 {
 	uint16 size;
@@ -109,6 +109,8 @@ CORE_STATIC_ASSERT(sizeof(PacketHeader) == 4, "패킷 헤더는 4바이트여야
 class PacketSession : public Session
 {
 public:
+	enum { MAX_PACKET_SIZE = 6000 };
+
 	PacketSession() = default;
 	virtual ~PacketSession() = default;
 
