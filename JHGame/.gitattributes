@@ -1,0 +1,11 @@
+# Unreal binary assets: LFS storage, no text conversion, lock before editing.
+*.uasset filter=lfs diff=lfs merge=lfs -text lockable
+*.umap filter=lfs diff=lfs merge=lfs -text lockable
+
+# Source and project configuration: normalize line endings without transcoding.
+*.cpp text eol=crlf
+*.h text eol=crlf
+*.cs text eol=crlf
+*.ini text eol=crlf
+*.uproject text eol=crlf
+.vsconfig text eol=crlf
