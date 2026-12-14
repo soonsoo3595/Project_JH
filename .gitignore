@@ -49,8 +49,17 @@ logs/
 
 # Local project assets: no public-sharing exception has been granted.
 /JHGame/Content/Levels/Lv_Test.umap
+/JHGame/Content/Levels/Lv_Login.umap
+/JHGame/Content/Blueprints/UI/WBP_Login_Main.uasset
 /JHGame/Content/Splash/
 /JHGame/Content/Textures/Game/
+
+# Local Blueprint assets by role (source classes remain eligible).
+/JHGame/Content/Blueprints/Game/BP_Core_GameMode.uasset
+/JHGame/Content/Blueprints/Game/BP_Login_GameMode.uasset
+/JHGame/Content/Blueprints/Player/BP_Core_PlayerController.uasset
+/JHGame/Content/Blueprints/Player/BP_Login_PlayerController.uasset
+/JHGame/Content/Blueprints/Character/BP_Core_Character.uasset
 /JHGame/JHGame.png
 /JHGame/Build/Windows/Application.ico
 

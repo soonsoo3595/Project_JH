@@ -7,6 +7,7 @@ public class JHGame : ModuleRules
 	public JHGame(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		ForceIncludeFiles.Add(System.IO.Path.Combine(ModuleDirectory, "JHAssert.h"));
 
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",
@@ -15,7 +16,8 @@ public class JHGame : ModuleRules
 			"InputCore",
 			"EnhancedInput",
 			"UMG",
-			"Slate"
+			"Slate",
+			"SlateCore"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
@@ -23,9 +25,6 @@ public class JHGame : ModuleRules
 		PublicIncludePaths.AddRange(new string[] {
 			"JHGame"
 		});
-
-		// Uncomment if you are using Slate UI
-		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 
 		// Uncomment if you are using online features
 		// PrivateDependencyModuleNames.Add("OnlineSubsystem");
