@@ -15,20 +15,17 @@ void AJHLoginPlayerController::BeginPlay()
 	}
 
 	LoginWidget = CreateWidget<UJHUserWidgetBase>(this, LoginWidgetClass);
-	JH_ASSERT_DEV(LoginWidget != nullptr, TEXT("로그인 위젯을 생성하지 못했습니다."));
-	if (LoginWidget)
-	{
-		LoginWidget->Open();
-	}
+	JH_ASSERT(IsValid(LoginWidget), TEXT("로그인 위젯을 생성하지 못했습니다."));
+	LoginWidget->Open();
 }
 
-void AJHLoginPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+void AJHLoginPlayerController::EndPlay(const EEndPlayReason::Type InEndPlayReason)
 {
-	if (LoginWidget)
+	if (IsValid(LoginWidget))
 	{
-		LoginWidget->Close();
+		LoginWidget->Unload();
 		LoginWidget = nullptr;
 	}
 
-	Super::EndPlay(EndPlayReason);
+	Super::EndPlay(InEndPlayReason);
 }

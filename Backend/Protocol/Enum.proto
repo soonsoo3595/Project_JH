@@ -3,3 +3,16 @@ syntax = "proto3";
 package Protocol;
 
 // 공용 열거형을 정의한다.
+enum PacketId
+{
+    PACKET_ID_UNSPECIFIED = 0;
+    PACKET_ID_C_TEXT_REQUEST = 1000;
+    PACKET_ID_S_TEXT_RESULT = 1001;
+    PACKET_ID_S_TEXT_BROADCAST = 1002;
+}
+
+enum TextResult
+{
+    TEXT_RESULT_SUCCESS = 0;
+    TEXT_RESULT_FAILURE = 1;
+}

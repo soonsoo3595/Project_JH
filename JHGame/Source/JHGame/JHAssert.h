@@ -7,7 +7,7 @@
 #define JH_STATIC_ASSERT(Condition, Message) static_assert((Condition), Message)
 
 // 엔진의 Shipping 검사 설정과 관계없이 조건을 평가하고 실패하면 종료한다.
-#define JH_ASSERT_ALL(Condition, Message) \
+#define JH_ASSERT(Condition, Message) \
 	do \
 	{ \
 		if (static_cast<bool>(Condition) == false) \
@@ -18,13 +18,13 @@
 	} while (false)
 
 #if UE_BUILD_DEBUG
-	#define JH_ASSERT_DBG(Condition, Message) JH_ASSERT_ALL(Condition, Message)
+	#define JH_ASSERT_DBG(Condition, Message) JH_ASSERT(Condition, Message)
 #else
 	#define JH_ASSERT_DBG(Condition, Message) ((void)0)
 #endif
 
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
-	#define JH_ASSERT_DEV(Condition, Message) JH_ASSERT_ALL(Condition, Message)
+	#define JH_ASSERT_DEV(Condition, Message) JH_ASSERT(Condition, Message)
 #else
 	#define JH_ASSERT_DEV(Condition, Message) ((void)0)
 #endif

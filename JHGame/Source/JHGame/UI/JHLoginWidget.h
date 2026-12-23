@@ -13,36 +13,35 @@ class JHGAME_API UJHLoginWidget : public UJHUserWidgetBase
 {
 	GENERATED_BODY()
 
-public:
-	virtual void Open() override;
-	virtual void Close() override;
-
 protected:
-	virtual void NativeOnInitialized() override;
-
-private:
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UEditableTextBox> Edt_Email;
-
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UEditableTextBox> Edt_Password;
-
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UButton> Btn_Login;
-
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UTextBlock> Txt_Status;
+	virtual void OnLoad() override;
+	virtual void OnUnload() override;
+	virtual void OnOpen() override;
+	virtual void OnClose() override;
 
 private:
 	UFUNCTION()
-	void OnEmailCommitted(const FText& Text, ETextCommit::Type Method);
+	void HandleEmailCommitted(const FText& InText, ETextCommit::Type InMethod);
 
 	UFUNCTION()
-	void OnPasswordCommitted(const FText& Text, ETextCommit::Type Method);
-
-	UFUNCTION()
-	void ClearStatus(const FText& Text);
+	void HandlePasswordCommitted(const FText& InText, ETextCommit::Type InMethod);
 
 	UFUNCTION()
 	void SubmitLogin();
+
+	void HandleLoginCompleted(const EJHStatusCode InStatusCode);
+	void RefreshLoginState();
+
+private:
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UEditableTextBox> Edt_Email = nullptr;
+
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UEditableTextBox> Edt_Password = nullptr;
+
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UButton> Btn_Login = nullptr;
+
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UTextBlock> Txt_Status = nullptr;
 };

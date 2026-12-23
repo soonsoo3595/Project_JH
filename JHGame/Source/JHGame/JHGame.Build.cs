@@ -8,6 +8,7 @@ public class JHGame : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		ForceIncludeFiles.Add(System.IO.Path.Combine(ModuleDirectory, "JHAssert.h"));
+		ForceIncludeFiles.Add(System.IO.Path.Combine(ModuleDirectory, "JHStatusCode.h"));
 
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",
@@ -17,10 +18,11 @@ public class JHGame : ModuleRules
 			"EnhancedInput",
 			"UMG",
 			"Slate",
-			"SlateCore"
+			"SlateCore",
+			"JHProtocol"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Sockets" });
 
 		PublicIncludePaths.AddRange(new string[] {
 			"JHGame"

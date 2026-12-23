@@ -13,12 +13,12 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void EndPlay(const EEndPlayReason::Type InEndPlayReason) override;
 
 private:
 	UPROPERTY(EditDefaultsOnly, Category = "Login")
-	TSubclassOf<UJHUserWidgetBase> LoginWidgetClass;
+	TSubclassOf<UJHUserWidgetBase> LoginWidgetClass = nullptr;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UJHUserWidgetBase> LoginWidget;
+	TObjectPtr<UJHUserWidgetBase> LoginWidget = nullptr;
 };

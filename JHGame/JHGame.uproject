@@ -5,6 +5,11 @@
 	"Description": "",
 	"Modules": [
 		{
+			"Name": "JHProtocol",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "JHGame",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",

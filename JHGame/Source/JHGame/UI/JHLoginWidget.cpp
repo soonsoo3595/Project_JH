@@ -1,100 +1,164 @@
 ﻿#include "JHLoginWidget.h"
+#include "Auth/JHAuthSubsystem.h"
 #include "Components/Button.h"
 #include "Components/EditableTextBox.h"
 #include "Components/TextBlock.h"
+#include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
-#include "Internationalization/Regex.h"
+#include "Game/JHSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "JHLogin"
 
-void UJHLoginWidget::NativeOnInitialized()
+void UJHLoginWidget::OnLoad()
 {
-	Super::NativeOnInitialized();
+	JH_ASSERT(IsValid(Edt_Email), TEXT("로그인 위젯에 이메일 입력창을 연결해야 합니다."));
+	JH_ASSERT(IsValid(Edt_Password), TEXT("로그인 위젯에 비밀번호 입력창을 연결해야 합니다."));
+	JH_ASSERT(IsValid(Btn_Login), TEXT("로그인 위젯에 로그인 버튼을 연결해야 합니다."));
+	JH_ASSERT(IsValid(Txt_Status), TEXT("로그인 위젯에 상태 문구를 연결해야 합니다."));
 
-	JH_ASSERT_DEV(Edt_Email != nullptr, TEXT("로그인 위젯에 이메일 입력창을 연결해야 합니다."));
-	JH_ASSERT_DEV(Edt_Password != nullptr, TEXT("로그인 위젯에 비밀번호 입력창을 연결해야 합니다."));
-	JH_ASSERT_DEV(Btn_Login != nullptr, TEXT("로그인 위젯에 로그인 버튼을 연결해야 합니다."));
-	JH_ASSERT_DEV(Txt_Status != nullptr, TEXT("로그인 위젯에 상태 문구를 연결해야 합니다."));
-
-	Edt_Email->OnTextCommitted.AddUniqueDynamic(this, &UJHLoginWidget::OnEmailCommitted);
-	Edt_Password->OnTextCommitted.AddUniqueDynamic(this, &UJHLoginWidget::OnPasswordCommitted);
-	Edt_Email->OnTextChanged.AddUniqueDynamic(this, &UJHLoginWidget::ClearStatus);
-	Edt_Password->OnTextChanged.AddUniqueDynamic(this, &UJHLoginWidget::ClearStatus);
+	Edt_Email->OnTextCommitted.AddUniqueDynamic(this, &UJHLoginWidget::HandleEmailCommitted);
+	Edt_Password->OnTextCommitted.AddUniqueDynamic(this, &UJHLoginWidget::HandlePasswordCommitted);
 	Btn_Login->OnClicked.AddUniqueDynamic(this, &UJHLoginWidget::SubmitLogin);
+
+	UJHAuthSubsystem* Auth = FJHSubsystem::Get<UJHAuthSubsystem>(this);
+	JH_ASSERT(IsValid(Auth), TEXT("로그인 위젯에 Auth 서브시스템이 필요합니다."));
+	if (Auth->OnLoginCompleted.IsBoundToObject(this) == false)
+	{
+		Auth->OnLoginCompleted.AddUObject(this, &UJHLoginWidget::HandleLoginCompleted);
+	}
 }
 
-void UJHLoginWidget::Open()
+void UJHLoginWidget::OnUnload()
 {
-	APlayerController* Controller = GetOwningPlayer();
-	JH_ASSERT_DEV(Controller != nullptr, TEXT("로그인 위젯의 소유 플레이어 컨트롤러가 필요합니다."));
-	if (Controller == nullptr)
+	UJHAuthSubsystem* Auth = FJHSubsystem::Get<UJHAuthSubsystem>(this);
+	if (IsValid(Auth))
 	{
-		return;
+		Auth->OnLoginCompleted.RemoveAll(this);
 	}
 
-	Super::Open();
+	Edt_Email->OnTextCommitted.RemoveDynamic(this, &UJHLoginWidget::HandleEmailCommitted);
+	Edt_Password->OnTextCommitted.RemoveDynamic(this, &UJHLoginWidget::HandlePasswordCommitted);
+	Btn_Login->OnClicked.RemoveDynamic(this, &UJHLoginWidget::SubmitLogin);
+}
+
+void UJHLoginWidget::OnOpen()
+{
+	APlayerController* Controller = GetOwningPlayer();
+	JH_ASSERT(IsValid(Controller), TEXT("로그인 위젯의 소유 플레이어 컨트롤러가 필요합니다."));
+
+	RefreshLoginState();
 
 	FInputModeUIOnly InputMode;
 	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-	InputMode.SetWidgetToFocus(Edt_Email->GetCachedWidget());
+	if (Edt_Email->GetIsEnabled())
+	{
+		InputMode.SetWidgetToFocus(Edt_Email->GetCachedWidget());
+	}
+	Controller->bShowMouseCursor = true;
 	Controller->SetInputMode(InputMode);
 }
 
-void UJHLoginWidget::Close()
+void UJHLoginWidget::OnClose()
 {
-	if (IsInViewport())
-	{
-		Edt_Password->SetText(FText::GetEmpty());
-		Txt_Status->SetText(FText::GetEmpty());
-	}
+	Edt_Password->SetText(FText::GetEmpty());
 
-	Super::Close();
+	APlayerController* Controller = GetOwningPlayer();
+	if (IsValid(Controller) && IsValid(Controller->GetWorld()))
+	{
+		Controller->SetInputMode(FInputModeGameOnly());
+		Controller->bShowMouseCursor = false;
+	}
 }
 
-void UJHLoginWidget::OnEmailCommitted(const FText& Text, ETextCommit::Type Method)
+void UJHLoginWidget::HandleEmailCommitted(const FText& InText, ETextCommit::Type InMethod)
 {
-	if (Method == ETextCommit::OnEnter)
+	if (InMethod == ETextCommit::OnEnter)
 	{
 		Edt_Password->SetUserFocus(GetOwningPlayer());
 	}
 }
 
-void UJHLoginWidget::OnPasswordCommitted(const FText& Text, ETextCommit::Type Method)
+void UJHLoginWidget::HandlePasswordCommitted(const FText& InText, ETextCommit::Type InMethod)
 {
-	if (Method == ETextCommit::OnEnter)
+	if (InMethod == ETextCommit::OnEnter)
 	{
 		SubmitLogin();
 	}
 }
 
-void UJHLoginWidget::ClearStatus(const FText& Text)
-{
-	Txt_Status->SetText(FText::GetEmpty());
-}
-
 void UJHLoginWidget::SubmitLogin()
 {
-	const FString Email = Edt_Email->GetText().ToString().TrimStartAndEnd();
-	const FRegexPattern Pattern(TEXT("^[A-Za-z0-9_+%'-]+(?:\\.[A-Za-z0-9_+%'-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$"));
-	FRegexMatcher Matcher(Pattern, Email);
-	if (Matcher.FindNext() == false)
+	UJHAuthSubsystem* Auth = FJHSubsystem::Get<UJHAuthSubsystem>(this);
+	if (IsValid(Auth) == false)
 	{
-		Txt_Status->SetText(LOCTEXT("InvalidEmail", "이메일 형식을 확인해 주세요."));
+		return;
+	}
+
+	const EJHStatusCode Result = Auth->RequestLogin(Edt_Email->GetText().ToString(), Edt_Password->GetText().ToString());
+	if (Result != EJHStatusCode::AuthInvalidEmail && Result != EJHStatusCode::AuthMissingPassword)
+	{
+		Edt_Password->SetText(FText::GetEmpty());
+	}
+	RefreshLoginState();
+	if (Result == EJHStatusCode::Success)
+	{
+		return;
+	}
+
+	Txt_Status->SetText(GetJHStatusMessage(Result));
+	if (Result == EJHStatusCode::AuthInvalidEmail)
+	{
 		Edt_Email->SetUserFocus(GetOwningPlayer());
-		return;
 	}
-
-	const FText Password = Edt_Password->GetText();
-	if (Password.IsEmptyOrWhitespace())
+	else if (Result == EJHStatusCode::AuthMissingPassword)
 	{
-		Txt_Status->SetText(LOCTEXT("MissingPassword", "비밀번호를 입력해 주세요."));
 		Edt_Password->SetUserFocus(GetOwningPlayer());
+	}
+}
+
+void UJHLoginWidget::HandleLoginCompleted(const EJHStatusCode InStatusCode)
+{
+	if (IsOpen() == false)
+	{
 		return;
 	}
 
-	// 서버 연동 전까지 자격 증명은 저장하거나 전송하지 않는다.
 	Edt_Password->SetText(FText::GetEmpty());
-	Txt_Status->SetText(LOCTEXT("Pending", "입력 확인 완료 · 서버에 전송하지 않았습니다."));
+	RefreshLoginState();
+	if (InStatusCode != EJHStatusCode::Success)
+	{
+		Txt_Status->SetText(GetJHStatusMessage(InStatusCode));
+		Edt_Password->SetUserFocus(GetOwningPlayer());
+	}
+}
+
+void UJHLoginWidget::RefreshLoginState()
+{
+	const UJHAuthSubsystem* Auth = FJHSubsystem::Get<UJHAuthSubsystem>(this);
+	if (IsValid(Auth) == false)
+	{
+		return;
+	}
+
+	const bool bPending = Auth->IsLoginPending();
+	const bool bLoggedIn = Auth->IsLoggedIn();
+	const bool bCanEdit = bPending == false && bLoggedIn == false;
+	Btn_Login->SetIsEnabled(bCanEdit);
+	Edt_Email->SetIsEnabled(bCanEdit);
+	Edt_Password->SetIsEnabled(bCanEdit);
+
+	if (bPending)
+	{
+		Txt_Status->SetText(LOCTEXT("Pending", "로그인 요청을 처리하고 있습니다."));
+	}
+	else if (bLoggedIn)
+	{
+		Txt_Status->SetText(LOCTEXT("LoggedIn", "로그인되었습니다."));
+	}
+	else
+	{
+		Txt_Status->SetText(FText::GetEmpty());
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
