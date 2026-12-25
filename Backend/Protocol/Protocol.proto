@@ -1,3 +1,36 @@
 syntax = "proto3";
 
 package Protocol;
+
+import "Enum.proto";
+
+// 통신 확인용 임시 메시지. 실제 게임 프로토콜 도입 시 제거한다.
+message C_TEXT_REQUEST
+{
+    uint64 request_id = 1;
+    string text = 2;
+}
+
+message S_TEXT_RESULT
+{
+    uint64 request_id = 1;
+    TextResult result = 2;
+}
+
+message S_TEXT_BROADCAST
+{
+    uint64 sender_session_id = 1;
+    string text = 2;
+}
+
+// 임시 로그인은 자격증명을 전송하지 않고 요청 번호로 응답을 구분한다.
+message C_LOGIN_REQUEST
+{
+    uint64 request_id = 1;
+}
+
+message S_LOGIN_RESULT
+{
+    uint64 request_id = 1;
+    bool success = 2;
+}

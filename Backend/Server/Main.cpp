@@ -6,6 +6,7 @@
 #include "Core/CoreTLS.h"
 #include "Core/Memory.h"
 #include "Core/Session.h"
+#include "Server/TextServerSession.h"
 
 void DoWorkerThread(ServerServiceRef& service)
 {
@@ -53,7 +54,7 @@ int main()
 
 	ServerServiceRef serverService = MakeShared<ServerService>(
 		serverAddress,
-		MakeShared<Session>,
+		MakeShared<TextServerSession>,
 		100
 	);
 
