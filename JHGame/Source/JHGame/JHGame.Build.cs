@@ -22,7 +22,7 @@ public class JHGame : ModuleRules
 			"JHProtocol"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "Sockets" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Sockets", "Protobuf" });
 
 		PublicIncludePaths.AddRange(new string[] {
 			"JHGame"

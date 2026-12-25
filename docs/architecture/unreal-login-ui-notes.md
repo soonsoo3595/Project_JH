@@ -10,11 +10,12 @@
 2. `CreateWidget<UJHUserWidgetBase>(this, LoginWidgetClass)`로 위젯을 생성한다. `BP_Login_PlayerController`의 클래스 기본값에서 `WBP_Login_Main`을 지정한다.
 3. 컨트롤러가 `Open()`을 호출하면 공통 부모가 `Load()`를 먼저 호출한다. 최초 로드의 `OnLoad()`에서 입력창·버튼 이벤트와 Auth 결과 델리게이트를 연결하고 위젯을 뷰포트에 붙인다.
 4. 공통 부모가 표시 상태로 바꾼 뒤 `OnOpen()`을 호출한다. 로그인 위젯은 Auth 상태를 화면에 반영하고 UI 전용 입력 모드와 이메일 입력창 포커스를 설정한다. 입력이 비활성 상태이면 이메일 포커스는 지정하지 않는다.
-5. 컨트롤러가 종료되면 `Unload()`를 호출하고 위젯 참조를 비운다. `Unload()`는 `Close()`로 화면을 닫고 `OnUnload()`로 이벤트를 해제한 뒤 뷰포트에서 제거한다. 로그인 위젯의 `OnClose()`는 비밀번호를 지우고, 컨트롤러와 월드가 유효하면 게임 입력 모드와 커서 숨김을 복구한다.
+5. 로그인 성공 시 컨트롤러가 로그인 위젯의 `Close()`를 먼저 호출하고 대화창의 `Open()`으로 입력 포커스를 넘긴다.
+6. 컨트롤러가 종료되면 Auth 결과 구독을 해제하고 생성한 각 위젯의 `Unload()`를 호출하고 위젯 참조를 비운다. `Unload()`는 `Close()`로 화면을 닫고 `OnUnload()`로 이벤트를 해제한 뒤 뷰포트에서 제거한다. 로그인 위젯의 `OnClose()`는 비밀번호를 지우고, 컨트롤러와 월드가 유효하면 게임 입력 모드와 커서 숨김을 복구한다.
 
 | 구성 요소 | 책임 |
 |---|---|
-| `AJHLoginPlayerController` | 위젯 생성·열기와 종료 시 언로드 요청 |
+| `AJHLoginPlayerController` | 로그인 성공 시 화면 전환과 종료 시 언로드 요청 |
 | `UJHUserWidgetBase` | `Load / Open / Close / Unload` 상태와 뷰포트 처리, 단계별 훅 호출 |
 | `UJHLoginWidget` | 입력 이벤트, Auth 요청·결과 표시, 포커스, 닫을 때 비밀번호·입력 모드 정리 |
 | `UJHAuthSubsystem` | 입력 검사, 로그인 요청과 응답 처리, 로그인 상태 관리 |
@@ -70,7 +71,15 @@
 2. Auth는 중복 대기 요청을 거부하고 이메일 앞뒤 공백을 제거한 뒤 이메일 형식과 비밀번호의 공백 제외 입력 여부를 검사한다. 실패하면 상태 코드를 즉시 반환하고 위젯이 안내 문구와 해당 입력창 포커스를 표시한다.
 3. 검사를 통과하면 Network가 요청 번호를 부여하고 `C_LOGIN_REQUEST`(1003)를 보낸다. 이메일과 비밀번호는 전송하지 않는다. 요청이 접수되면 위젯은 비밀번호를 지우고 입력창과 버튼을 비활성화한 뒤 처리 중 문구를 표시한다.
 4. #3 작업 트리의 `TextServerSession`은 유효한 요청에 계정 조회 없이 같은 요청 번호와 `success = true`를 담은 `S_LOGIN_RESULT`(1004)를 요청자에게만 보낸다. 텍스트 방송은 발생하지 않는다.
-5. Network가 응답 종류와 요청 번호를 확인한 뒤 게임 스레드에서 Auth에 결과를 전달한다. 성공하면 위젯이 “로그인되었습니다.”를 표시하고 입력은 비활성 상태로 유지한다. 거절이나 통신 오류가 발생하면 오류 문구를 표시하고 다시 입력할 수 있다.
+5. Network가 응답 종류와 요청 번호를 확인한 뒤 게임 스레드에서 Auth에 결과를 전달한다. 성공하면 컨트롤러가 대화창으로 전환하고 대화창에 “로그인되었습니다.”가 표시된다. 거절이나 통신 오류가 발생하면 오류 문구를 표시하고 다시 입력할 수 있다.
+
+### 로그인 후 대화창 확인
+
+- `WBP_Chat_Main`의 부모를 `UJHChatWidget`으로 설정하고 `BP_Login_PlayerController`의 `ChatWidgetClass`에 지정한다. 필수 요소는 TextBlock 두 개(`Txt_Connection`, `Txt_Status`), ScrollBox(`Scr_Messages`), EditableTextBox(`Edt_Message`), Button(`Btn_Send`)이다.
+- #3 작업 트리의 로그인·텍스트 서버를 실행하고 `Lv_Login`에서 PIE를 시작한다. 로그인 성공 시 로그인 화면이 숨겨지고 연결 상태와 대화 입력창 포커스가 표시되는지 확인한다.
+- 한글을 Enter와 버튼으로 한 번씩 보낸다. [Chat](../../JHGame/Source/JHGame/Chat/JHChatSubsystem.cpp)은 UTF-8로 변환해 `C_TEXT_REQUEST`(1000)를 보낸다. `S_TEXT_RESULT`(1001) 성공 시 상태 문구를 갱신하고 입력을 비운다. 실패하면 내용을 유지한다.
+- [대화창](../../JHGame/Source/JHGame/UI/JHChatWidget.cpp)은 게임 스레드에서 `S_TEXT_BROADCAST`(1002)로 전달된 세션 번호와 본문만 목록에 추가한다. 방송이 처리 결과보다 먼저 와도 내 글이 한 번만 보이는지 확인한다. 최근 100개를 유지한다.
+- 공백만 입력하면 전송하지 않는다. 연결 종료 시 상태가 바뀌고 입력과 전송이 비활성화된다. PIE 종료 시 오류가 없는지 확인한다.
 
 ### 요청·응답 메시지를 추가하는 방법
 

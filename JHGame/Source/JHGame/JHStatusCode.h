@@ -19,7 +19,9 @@ enum class EJHStatusCode : int32
 	NetworkDisconnected,
 	NetworkReceiveFailed,
 	NetworkResponseTimeout,
-	NetworkInvalidPacketId
+	NetworkInvalidPacketId,
+	ChatEmptyMessage,
+	ChatSendRejected
 };
 
 inline FText GetJHStatusMessage(const EJHStatusCode InStatusCode)
@@ -54,6 +56,10 @@ inline FText GetJHStatusMessage(const EJHStatusCode InStatusCode)
 		return NSLOCTEXT("JHStatusCode", "NetworkResponseTimeout", "서버 응답 시간이 초과되었습니다.");
 	case EJHStatusCode::NetworkInvalidPacketId:
 		return NSLOCTEXT("JHStatusCode", "NetworkInvalidPacketId", "유효하지 않은 패킷 ID입니다.");
+	case EJHStatusCode::ChatEmptyMessage:
+		return NSLOCTEXT("JHStatusCode", "ChatEmptyMessage", "메시지를 입력해 주세요.");
+	case EJHStatusCode::ChatSendRejected:
+		return NSLOCTEXT("JHStatusCode", "ChatSendRejected", "서버가 메시지 전송을 거절했습니다.");
 	default:
 		return NSLOCTEXT("JHStatusCode", "Unknown", "알 수 없는 오류가 발생했습니다.");
 	}
