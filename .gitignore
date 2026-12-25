@@ -11,8 +11,24 @@ Intermediate/
 Saved/
 DerivedDataCache/
 
+# Unreal project-generated solutions, upgrade reports, and local backups.
+# Keep Source, Config, Content, .uproject, and .vsconfig eligible for tracking.
+/JHGame/*.sln
+/JHGame/*.slnx
+/JHGame/UpgradeLog.htm
+/JHGame/Backup/
+
+# Unreal IDE personal state (scoped to this project).
+/JHGame/**/*.suo
+/JHGame/**/*.user
+/JHGame/**/*.sln.docstates
+/JHGame/**/*.VC.db
+/JHGame/**/*.VC.opendb
+
 # CMake and vcpkg generated files
 build/
+# UE Build contains source packaging resources, not CMake output.
+!/JHGame/Build/
 out/
 CMakeUserPresets.json
 vcpkg_installed/
@@ -28,7 +44,46 @@ logs/
 *.pem
 *.key
 
-# Paid assets: add exact paths before importing them.
+# Local asset library (commercial and other assets not shared in Git).
+/Asset/
+
+# Local project assets: no public-sharing exception has been granted.
+/JHGame/Content/Levels/Lv_Test.umap
+/JHGame/Content/Levels/Lv_Login.umap
+/JHGame/Content/Blueprints/UI/WBP_Login_Main.uasset
+/JHGame/Content/Blueprints/UI/WBP_Chat_Main.uasset
+/JHGame/Content/Splash/
+/JHGame/Content/Textures/Game/
+
+# Local Blueprint assets by role (source classes remain eligible).
+/JHGame/Content/Blueprints/Game/BP_Core_GameMode.uasset
+/JHGame/Content/Blueprints/Game/BP_Login_GameMode.uasset
+/JHGame/Content/Blueprints/Player/BP_Core_PlayerController.uasset
+/JHGame/Content/Blueprints/Player/BP_Login_PlayerController.uasset
+/JHGame/Content/Blueprints/Character/BP_Core_Character.uasset
+/JHGame/JHGame.png
+/JHGame/Build/Windows/Application.ico
+
+# Personal Content Browser selection, not shared editor defaults.
+/JHGame/Config/DefaultEditorPerProjectUserSettings.ini
+
+# Unreal external actor/object data: kept local by user policy.
+/JHGame/Content/__ExternalActors__/
+/JHGame/Content/__ExternalObjects__/
+
+# Unreal template content stays local; template C++ source remains eligible.
+/JHGame/Content/Characters/Mannequins/
+/JHGame/Content/Input/
+/JHGame/Content/LevelPrototyping/
+/JHGame/Content/ThirdPerson/
+/JHGame/Content/Variant_Combat/
+/JHGame/Content/Variant_Platforming/
+/JHGame/Content/Variant_SideScrolling/
+
+# Template variant code stays local by user request.
+/JHGame/Source/JHGame/Variant_Combat/
+/JHGame/Source/JHGame/Variant_Platforming/
+/JHGame/Source/JHGame/Variant_SideScrolling/
 
 # Local session logs (keep the shared template tracked)
 /docs/sessions/*
