@@ -6,15 +6,17 @@
 #include "SocketSubsystem.h"
 #include "Sockets.h"
 
-static constexpr int32 ServerPort = 7777;
-static constexpr double SocketTimeoutSeconds = 3.0;
-static constexpr int32 MaxQueuedEvents = 256;
+static constexpr int32 ServerPort = 7777;				// 접속할 서버 포트
+static constexpr double SocketTimeoutSeconds = 3.0;		// 접속과 패킷 송신에 각각 적용하는 제한 시간(초)
+static constexpr int32 MaxQueuedEvents = 256;			// 게임 스레드가 꺼내기 전까지 보관할 최대 이벤트 수
 
+// 소켓을 만들 때 사용할 언리얼 소켓 서브시스템을 받아 둔다.
 FJHTcpConnection::FJHTcpConnection(ISocketSubsystem& InSockets)
 	: Sockets(InSockets)
 {
 }
 
+// 멤버가 사라지기 전에 워커에 종료를 요청하고 끝날 때까지 기다린다.
 FJHTcpConnection::~FJHTcpConnection()
 {
 	Stop();
@@ -24,22 +26,26 @@ FJHTcpConnection::~FJHTcpConnection()
 	}
 }
 
+// 워커 스레드를 시작한다. 서버 접속은 Run에서 진행한다.
 bool FJHTcpConnection::Start()
 {
 	Thread.Reset(FRunnableThread::Create(this, TEXT("JHNetworkThread")));
 	return Thread.IsValid();
 }
 
+// 워커가 다음 반복에서 멈추도록 종료를 요청한다.
 void FJHTcpConnection::Stop()
 {
 	bStopRequested.Store(true);
 }
 
+// 게임 스레드에서 헤더까지 완성된 패킷을 송신 큐에 넣는다.
 bool FJHTcpConnection::EnqueuePacket(const TArray<uint8>& InPacket)
 {
 	return Outgoing.Enqueue(InPacket);
 }
 
+// 게임 스레드에서 송신 완료 또는 수신 이벤트를 하나 꺼낸다.
 bool FJHTcpConnection::DequeueEvent(FJHNetworkEvent& OutEvent)
 {
 	if (Incoming.Dequeue(OutEvent) == false)
@@ -50,22 +56,26 @@ bool FJHTcpConnection::DequeueEvent(FJHNetworkEvent& OutEvent)
 	return true;
 }
 
+// 게임 스레드가 아직 꺼내지 않은 이벤트가 있는지 확인한다.
 bool FJHTcpConnection::HasEvents() const
 {
 	return Incoming.IsEmpty() == false;
 }
 
+// 워커가 소켓 정리까지 마쳤는지 확인한다.
 bool FJHTcpConnection::IsFinished() const
 {
 	return bFinished.Load();
 }
 
+// 워커가 작업을 마친 뒤 연결이 끝난 이유를 반환한다.
 EJHStatusCode FJHTcpConnection::GetTerminalStatus() const
 {
 	JH_ASSERT(IsFinished(), TEXT("종료 상태는 워커 완료 후 조회해야 합니다."));
 	return TerminalStatus;
 }
 
+// 워커에서 이벤트 발생 시각을 기록하고 게임 스레드로 전달한다.
 bool FJHTcpConnection::PublishEvent(FJHNetworkEvent&& InEvent)
 {
 	if (IncomingCount.GetValue() >= MaxQueuedEvents)
@@ -82,6 +92,7 @@ bool FJHTcpConnection::PublishEvent(FJHNetworkEvent&& InEvent)
 	return true;
 }
 
+// 워커에서 소켓을 만들고 서버에 연결한 뒤 송수신을 시작한다.
 uint32 FJHTcpConnection::Run()
 {
 	{
@@ -100,6 +111,7 @@ uint32 FJHTcpConnection::Run()
 	return 0;
 }
 
+// 논블로킹 방식으로 접속을 요청하고 제한 시간 안에 연결됐는지 확인한다.
 bool FJHTcpConnection::Connect(FSocket& InSocket)
 {
 	const TSharedRef<FInternetAddr> Address = Sockets.CreateInternetAddr(FNetworkProtocolTypes::IPv4);
@@ -126,12 +138,14 @@ bool FJHTcpConnection::Connect(FSocket& InSocket)
 	return false;
 }
 
+// 종료 요청이나 오류가 있을 때까지 송신과 수신을 번갈아 처리한다.
 EJHStatusCode FJHTcpConnection::RunConnected(FSocket& InSocket)
 {
-	TArray<uint8> Sending;
-	TArray<uint8> ReceiveBuffer;
-	int32 SendOffset = 0;
-	double SendDeadline = 0.0;
+	TArray<uint8> Sending; // 현재 송신 중인 패킷
+	TArray<uint8> ReceiveBuffer; // 완성되지 않은 패킷을 다음 수신까지 보관하는 버퍼
+	int32 SendOffset = 0; // 부분 송신 후 다음에 보낼 바이트의 위치
+	double SendDeadline = 0.0; // 현재 패킷의 송신을 끝내야 하는 시각
+
 	while (bStopRequested.Load() == false)
 	{
 		if (Sending.IsEmpty() && Outgoing.Dequeue(Sending))
@@ -184,6 +198,7 @@ EJHStatusCode FJHTcpConnection::RunConnected(FSocket& InSocket)
 	return EJHStatusCode::NetworkDisconnected;
 }
 
+// 수신 데이터를 누적하고 완성된 패킷마다 이벤트를 하나씩 만든다.
 EJHStatusCode FJHTcpConnection::ReceivePackets(FSocket& InSocket, TArray<uint8>& InOutBuffer)
 {
 	uint8 Buffer[FJHProtocol::MaxPacketSize];
@@ -198,7 +213,7 @@ EJHStatusCode FJHTcpConnection::ReceivePackets(FSocket& InSocket, TArray<uint8>&
 	}
 	InOutBuffer.Append(Buffer, BytesRead);
 
-	int32 Offset = 0;
+	int32 Offset = 0; // 누적 버퍼에서 다음 패킷을 읽을 위치
 	while (InOutBuffer.Num() - Offset >= FJHProtocol::HeaderSize)
 	{
 		const uint8* Header = InOutBuffer.GetData() + Offset;
@@ -225,6 +240,7 @@ EJHStatusCode FJHTcpConnection::ReceivePackets(FSocket& InSocket, TArray<uint8>&
 		}
 		Offset += Size;
 	}
+
 	if (Offset > 0)
 	{
 		// 미완성 헤더와 본문만 다음 Recv까지 유지한다.

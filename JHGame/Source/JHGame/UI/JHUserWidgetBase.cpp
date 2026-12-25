@@ -68,5 +68,5 @@ void UJHUserWidgetBase::Close()
 
 bool UJHUserWidgetBase::IsOpen() const
 {
-	return bLoaded && bOpen && IsInViewport() && IsVisible();
+	return bOpen && IsInViewport();
 }

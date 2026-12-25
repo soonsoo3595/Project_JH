@@ -2,30 +2,15 @@
 
 
 #include "Auth/JHAuthSubsystem.h"
-#include "Game/JHSubsystem.h"
-#include "JHGame.h"
-#include "JHProtocol.h"
-#include "Network/JHNetworkSubsystem.h"
 #include "Containers/StringView.h"
+#include "Game/JHSubsystem.h"
+#include "JHMessages.h"
+#include "Network/JHNetworkSubsystem.h"
 #include "Internationalization/Regex.h"
-#include "Subsystems/SubsystemCollection.h"
-
-void UJHAuthSubsystem::Initialize(FSubsystemCollectionBase& InCollection)
-{
-	Super::Initialize(InCollection);
-	UJHNetworkSubsystem* Network = InCollection.InitializeDependency<UJHNetworkSubsystem>();
-	JH_ASSERT(IsValid(Network), TEXT("Auth에 Network 서브시스템이 필요합니다."));
-	Network->OnPacketReceived.AddUObject(this, &UJHAuthSubsystem::HandlePacketReceived);
-}
 
 void UJHAuthSubsystem::Deinitialize()
 {
 	JH_ASSERT_DEV(IsInGameThread(), TEXT("Auth 종료는 게임 스레드에서 수행해야 합니다."));
-	UJHNetworkSubsystem* Network = FJHSubsystem::Get<UJHNetworkSubsystem>(GetGameInstance());
-	if (IsValid(Network))
-	{
-		Network->OnPacketReceived.RemoveAll(this);
-	}
 	bLoginPending = false;
 	bLoggedIn = false;
 	OnLoginCompleted.Clear();
@@ -47,13 +32,8 @@ EJHStatusCode UJHAuthSubsystem::RequestLogin(const FString& InEmail, const FStri
 		return ValidationResult;
 	}
 
-	bLoginPending = true;
-	const EJHStatusCode SendResult = SendLoginRequest(Email, InPassword);
-	if (SendResult != EJHStatusCode::Success)
-	{
-		bLoginPending = false;
-	}
-
+	const EJHStatusCode SendResult = SendLoginRequest();
+	bLoginPending = SendResult == EJHStatusCode::Success;
 	return SendResult;
 }
 
@@ -69,23 +49,17 @@ bool UJHAuthSubsystem::IsLoggedIn() const
 	return bLoggedIn;
 }
 
-EJHStatusCode UJHAuthSubsystem::SendLoginRequest(const FString& InEmail, const FString& InPassword)
+EJHStatusCode UJHAuthSubsystem::SendLoginRequest()
 {
-	static_cast<void>(InEmail);
-	static_cast<void>(InPassword);
-
-	UJHNetworkSubsystem* Network = FJHSubsystem::Get<UJHNetworkSubsystem>(this);
+	UJHNetworkSubsystem* Network = FJHSubsystem::Get<UJHNetworkSubsystem>(GetGameInstance());
 	JH_ASSERT(IsValid(Network), TEXT("Auth에 Network 서브시스템이 필요합니다."));
 
-	const FJHRequestCompleted Callback = FJHRequestCompleted::CreateUObject(this, &UJHAuthSubsystem::HandleLoginResponse);
-	return Network->SendRequest(Protocol::PACKET_ID_C_TEXT_REQUEST, Protocol::PACKET_ID_S_TEXT_RESULT,
-		[](uint64 InRequestId, TArray<uint8>& OutPayload)
-		{
-			return FJHProtocol::EncodeTextRequest(InRequestId, TEXT("로그인 패킷 전송 테스트"), OutPayload);
-		}, Callback);
+	Protocol::C_LOGIN_REQUEST Request;
+	return Network->SendRequest(Protocol::PACKET_ID_C_LOGIN_REQUEST, Protocol::PACKET_ID_S_LOGIN_RESULT,
+		Request, this, &UJHAuthSubsystem::HandleLoginResponse);
 }
 
-void UJHAuthSubsystem::HandleLoginResponse(const EJHStatusCode InStatusCode, bool bInSuccess)
+void UJHAuthSubsystem::HandleLoginResponse(const EJHStatusCode InStatusCode, const Protocol::S_LOGIN_RESULT* InResponse)
 {
 	if (InStatusCode != EJHStatusCode::Success)
 	{
@@ -93,24 +67,7 @@ void UJHAuthSubsystem::HandleLoginResponse(const EJHStatusCode InStatusCode, boo
 		return;
 	}
 
-	HandleLoginCompleted(bInSuccess ? EJHStatusCode::AuthTestPacketConfirmed : EJHStatusCode::AuthTestPacketRejected);
-}
-
-void UJHAuthSubsystem::HandlePacketReceived(Protocol::PacketId InPacketId, const TArray<uint8>& InPayload)
-{
-	if (InPacketId != Protocol::PACKET_ID_S_TEXT_BROADCAST)
-	{
-		return;
-	}
-
-	uint64 SenderId = 0;
-	FString Text;
-	if (FJHProtocol::DecodeTextBroadcast(InPayload, SenderId, Text) == false)
-	{
-		UE_LOG(LogJHGame, Warning, TEXT("텍스트 전달 패킷을 역직렬화하지 못했습니다."));
-		return;
-	}
-	UE_LOG(LogJHGame, Display, TEXT("텍스트 패킷 수신 (송신자 %llu): %s"), SenderId, *Text);
+	HandleLoginCompleted(InResponse->success() ? EJHStatusCode::Success : EJHStatusCode::AuthLoginRejected);
 }
 
 void UJHAuthSubsystem::HandleLoginCompleted(const EJHStatusCode InStatusCode)

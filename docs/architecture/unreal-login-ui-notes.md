@@ -1,25 +1,26 @@
 # 언리얼 로그인 UI 개발 노트
 
-2026-12-14 · Project JH · UE 5.8.2
+2026-12-26 갱신 · Project JH · UE 5.8.2
 
-오늘 작성한 로그인 화면을 기준으로, 각 클래스가 무엇을 담당하고 입력 이벤트가 어디서 처리되는지 정리했다. 현재 흐름은 이메일 형식과 비밀번호 입력을 확인하는 데까지다.
+현재 로그인 화면을 기준으로 각 클래스의 책임과 입력 이벤트 처리 위치를 정리했다. 이메일과 비밀번호를 로컬에서 검사한 뒤 로그인 요청을 보낸다. 서버는 계정 인증 없이 요청자에게 성공을 응답한다.
 
 ## 로그인 화면이 열리는 흐름
 
 1. `AJHLoginPlayerController::BeginPlay()`가 `IsLocalPlayerController()`를 확인한다.
 2. `CreateWidget<UJHUserWidgetBase>(this, LoginWidgetClass)`로 위젯을 생성한다. `BP_Login_PlayerController`의 클래스 기본값에서 `WBP_Login_Main`을 지정한다.
-3. 위젯의 `NativeOnInitialized()`에서 입력창과 버튼 이벤트를 연결한다.
-4. 컨트롤러가 `Open()`을 호출하면 공통 부모가 위젯을 뷰포트에 붙이고, 로그인 위젯이 UI 전용 입력 모드와 이메일 입력창 포커스를 설정한다.
-5. 컨트롤러가 종료되면 `Close()`를 호출하고 위젯 참조를 비운다. 로그인 위젯은 화면을 닫을 때 비밀번호와 안내 문구를 지운다.
+3. 컨트롤러가 `Open()`을 호출하면 공통 부모가 `Load()`를 먼저 호출한다. 최초 로드의 `OnLoad()`에서 입력창·버튼 이벤트와 Auth 결과 델리게이트를 연결하고 위젯을 뷰포트에 붙인다.
+4. 공통 부모가 표시 상태로 바꾼 뒤 `OnOpen()`을 호출한다. 로그인 위젯은 Auth 상태를 화면에 반영하고 UI 전용 입력 모드와 이메일 입력창 포커스를 설정한다. 입력이 비활성 상태이면 이메일 포커스는 지정하지 않는다.
+5. 컨트롤러가 종료되면 `Unload()`를 호출하고 위젯 참조를 비운다. `Unload()`는 `Close()`로 화면을 닫고 `OnUnload()`로 이벤트를 해제한 뒤 뷰포트에서 제거한다. 로그인 위젯의 `OnClose()`는 비밀번호를 지우고, 컨트롤러와 월드가 유효하면 게임 입력 모드와 커서 숨김을 복구한다.
 
 | 구성 요소 | 책임 |
 |---|---|
-| `AJHLoginPlayerController` | 위젯 생성과 열기·닫기 요청 |
-| `UJHUserWidgetBase` | `Open()`과 `Close()`의 공통 뷰포트 처리 |
-| `UJHLoginWidget` | 로그인 입력 이벤트, 유효성 검사, 포커스, 닫을 때 입력 정리 |
+| `AJHLoginPlayerController` | 위젯 생성·열기와 종료 시 언로드 요청 |
+| `UJHUserWidgetBase` | `Load / Open / Close / Unload` 상태와 뷰포트 처리, 단계별 훅 호출 |
+| `UJHLoginWidget` | 입력 이벤트, Auth 요청·결과 표시, 포커스, 닫을 때 비밀번호·입력 모드 정리 |
+| `UJHAuthSubsystem` | 입력 검사, 로그인 요청과 응답 처리, 로그인 상태 관리 |
 | `Content/Blueprints/UI/WBP_Login_Main` | UMG 디자이너에서 편집하는 화면 배치, 스타일, 비밀번호 마스킹 |
 
-`LoginWidgetClass`는 만들 **클래스**를 담는 `TSubclassOf`이고, `LoginWidget`은 생성된 **인스턴스**를 가리키는 `TObjectPtr`이다. 컨트롤러는 공통 부모 타입으로 `Open()`과 `Close()`를 호출하고, 가상 함수가 로그인 위젯의 구현을 실행한다. 같은 C++ 부모를 유지하면서 컨트롤러 블루프린트의 클래스 기본값을 바꾸면 화면을 교체할 수 있다.
+`LoginWidgetClass`는 만들 **클래스**를 담는 `TSubclassOf`이고, `LoginWidget`은 생성된 **인스턴스**를 가리키는 `TObjectPtr`이다. 컨트롤러는 공통 부모 타입으로 `Open()`과 `Unload()`를 호출하고 공통 부모가 가상 훅으로 로그인 위젯의 구현을 실행한다. 같은 C++ 부모를 유지하면서 컨트롤러 블루프린트의 클래스 기본값을 바꾸면 화면을 교체할 수 있다.
 
 관련 소스는 [로그인 컨트롤러](../../JHGame/Source/JHGame/Player/JHLoginPlayerController.cpp), [공통 위젯](../../JHGame/Source/JHGame/UI/JHUserWidgetBase.cpp), [로그인 위젯](../../JHGame/Source/JHGame/UI/JHLoginWidget.cpp)에서 볼 수 있다.
 
@@ -35,14 +36,13 @@
 
 | API | 실제 로그인 화면의 동작 |
 |---|---|
-| `OnTextChanged` | 입력이 바뀌면 이전 오류나 안내 문구를 지운다. |
 | `OnTextCommitted` | Enter를 누르거나 포커스가 빠질 때 호출될 수 있다. 코드는 `ETextCommit::OnEnter`만 처리한다. 이메일에서는 비밀번호 칸으로 이동하고, 비밀번호에서는 제출한다. |
 | `SetUserFocus(PlayerController)` | 지정한 플레이어의 포커스를 해당 위젯으로 옮긴다. 입력 모드는 그대로 유지된다. Enter로 다음 칸에 이동하거나 검증에 실패한 입력창으로 돌아갈 때 쓴다. |
 | `FInputModeUIOnly::SetWidgetToFocus()` | `SetInputMode()`를 적용할 때 포커스를 줄 Slate 위젯을 지정한다. 로그인 화면을 열 때 이메일 칸을 지정한다. |
 
-`Edt_Email`은 UMG의 `UEditableTextBox`이고, `SetWidgetToFocus()`는 Slate의 `TSharedPtr<SWidget>`을 받는다. `GetCachedWidget()`은 이미 만들어진 내부 Slate 위젯을 반환한다. 아직 만들어지지 않았다면 빈 포인터가 나올 수 있으므로, 현재 코드는 먼저 `Super::Open()`을 호출해 위젯을 뷰포트에 붙인다.
+`Edt_Email`은 UMG의 `UEditableTextBox`이고, `SetWidgetToFocus()`는 Slate의 `TSharedPtr<SWidget>`을 받는다. `GetCachedWidget()`은 이미 만들어진 내부 Slate 위젯을 반환한다. 아직 만들어지지 않았다면 빈 포인터가 나올 수 있으므로, 현재 공통 부모의 `Open()`은 `Load()`로 위젯을 뷰포트에 붙인 뒤 로그인 위젯의 `OnOpen()`을 호출한다.
 
-화면을 제거하는 것과 입력 모드를 되돌리는 것은 별개다. 현재 로그인 종료 경로는 위젯을 정리한다. 같은 컨트롤러에서 다른 화면이나 게임플레이를 이어 붙일 때는 다음 화면에 맞는 입력 모드와 포커스를 명시해야 한다.
+현재 `OnTextChanged`는 연결하지 않으므로 입력을 고치는 것만으로 이전 안내 문구가 지워지지는 않는다. `OnClose()`는 비밀번호만 지우며 안내 문구를 직접 지우지 않는다. 다시 열 때 `RefreshLoginState()`가 Auth 상태에 맞춰 문구와 입력 활성 여부를 갱신한다. 화면 제거와 입력 모드 변경은 별개이며 현재 `OnClose()`는 유효한 컨트롤러·월드가 있으면 `FInputModeGameOnly`와 커서 숨김을 적용한다. 다른 화면으로 전환할 때는 그 화면에 맞는 입력 모드와 포커스를 지정해야 한다.
 
 [입력창 이벤트](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Slate/SEditableTextBox/FArguments/OnTextCommitted) · [UWidget API](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/UMG/UWidget?application_version=5.8) · [FInputModeUIOnly API](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/FInputModeUIOnly?application_version=5.8)
 
@@ -50,16 +50,34 @@
 
 | 함수 | 호출 기준과 용도 |
 |---|---|
-| `NativeOnInitialized()` | 런타임 위젯 인스턴스당 한 번 초기화한다. 현재 로그인 위젯이 `BindWidget` 자식의 이벤트를 연결하는 위치다. |
-| `NativeConstruct()` | 내부 Slate 위젯의 구성 시점이다. 같은 인스턴스에서도 다시 호출될 수 있다. |
-| `NativeDestruct()` | 내부 Slate 위젯이 해제되는 시점이다. C++ 소멸자와 별개이며, 같은 인스턴스에서도 여러 번 호출될 수 있다. |
-| `Open()` / `Close()` | 프로젝트가 정한 명시적인 화면 표시·종료 동작이다. 포커스 지정이나 비밀번호 초기화처럼 열고 닫을 때마다 필요한 처리를 둔다. |
+| `Load() / OnLoad()` | 미로드 상태이면 숨김 상태를 설정하고 `bLoaded = true`로 바꾼 뒤 `OnLoad()`로 이벤트를 연결한다. 로드 상태이며 뷰포트 밖이면 `Close()`를 먼저 호출하고 `AddToViewport()`로 붙인다. 이미 로드된 인스턴스는 `OnLoad()`를 반복 호출하지 않는다. |
+| `Open() / OnOpen()` | `IsOpen()`이면 종료한다. 그렇지 않으면 `Load()` 후 로드·뷰포트 상태를 확인하고 `bOpen = true`와 `SelfHitTestInvisible`을 설정한 뒤 `OnOpen()`으로 상태·입력 모드·포커스를 갱신한다. |
+| `Close() / OnClose()` | `bOpen`이 참일 때만 거짓으로 바꾸고 `Collapsed`로 숨긴 뒤 `OnClose()`로 비밀번호와 입력 모드를 정리한다. 로드 상태와 이벤트 연결은 유지한다. |
+| `Unload() / OnUnload()` | 로드된 경우 `Close() → bLoaded = false → OnUnload() → RemoveFromParent()` 순서다. `OnUnload()`는 Auth 결과와 자식 입력창·버튼 이벤트를 해제한다. |
+| `RemoveFromParent()` | 파괴 플래그가 없으면 `Close()`를 먼저 호출한 뒤 엔진의 제거 함수를 호출한다. 직접 제거해도 닫기 훅을 거치지만 언로드나 이벤트 해제까지 수행하지는 않는다. |
 
-`AddUniqueDynamic()`은 같은 객체와 함수의 중복 등록을 막는다. 화면이 닫힐 때 등록을 풀어 주는 기능은 없다. 현재처럼 같은 위젯 인스턴스에서 자기 자식의 이벤트를 계속 사용하는 경우에는 `NativeDestruct()`에 `RemoveDynamic()`을 둘 필요가 없다. 한 번만 바인딩한 뒤 `NativeDestruct()`에서 해제하면, 같은 인스턴스를 다시 열었을 때 `NativeOnInitialized()`가 다시 호출되지 않아 입력 처리가 끊길 수 있다.
+최초 열기는 `Open → Load → OnLoad → AddToViewport → OnOpen`, 닫았다 다시 열기는 `Close → OnClose → Open → Load → OnOpen` 순서다. 언로드 후 다시 열면 `OnLoad()`도 다시 호출된다. `bLoaded`는 `OnLoad/OnUnload`, `bOpen`은 `OnOpen/OnClose`의 짝을 관리한다. `Load()`의 로드 상태 검사와 뷰포트 재등록 전 `Close()`는 유지한다.
 
-`GameInstance`나 서브시스템처럼 UI보다 오래 살아 있는 객체를 구독하고 화면이 열린 동안에만 알림을 받아야 한다면, 열 때 등록하고 닫을 때 `RemoveDynamic()`으로 해제하는 식으로 짝을 맞춘다.
+`IsOpen()`은 `bOpen && IsInViewport()`로 판단한다. 화면 표시와 숨김은 `Open()/Close()`로만 한다. 외부에서 `SetVisibility()`로 직접 숨기면 `OnClose()`가 호출되지 않고, 여전히 열린 것으로 판단되어 `Open()`으로 다시 표시되지 않는다. 뷰포트 밖이면 다시 열 수 있도록 뷰포트 검사는 유지한다.
+
+현재 로그인 이벤트 연결 위치는 `NativeOnInitialized()`가 아닌 `OnLoad()`다. `AddUniqueDynamic()`은 자식 입력창·버튼의 중복 연결을 막고 `OnUnload()`의 `RemoveDynamic()`이 해제한다. Auth 결과는 `AddUObject()`로 구독하고 `OnUnload()`에서 `RemoveAll(this)`로 해제한다. 닫힌 상태에서도 로드되어 있으면 구독은 유지되지만 `HandleLoginCompleted()`는 `IsOpen()`이 거짓이면 UI 갱신을 건너뛴다. 엔진의 `NativeConstruct/NativeDestruct`는 내부 Slate 위젯의 구성·해제 시점이며 프로젝트의 로드·언로드 훅과 구분한다.
 
 [위젯 초기화 생명주기](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/UMG/Blueprint/UUserWidget/OnInitialized)
+
+## 입력 검사와 임시 로그인
+
+1. 버튼 클릭이나 비밀번호 칸의 Enter로 `SubmitLogin()`이 `Auth->RequestLogin()`을 호출한다.
+2. Auth는 중복 대기 요청을 거부하고 이메일 앞뒤 공백을 제거한 뒤 이메일 형식과 비밀번호의 공백 제외 입력 여부를 검사한다. 실패하면 상태 코드를 즉시 반환하고 위젯이 안내 문구와 해당 입력창 포커스를 표시한다.
+3. 검사를 통과하면 Network가 요청 번호를 부여하고 `C_LOGIN_REQUEST`(1003)를 보낸다. 이메일과 비밀번호는 전송하지 않는다. 요청이 접수되면 위젯은 비밀번호를 지우고 입력창과 버튼을 비활성화한 뒤 처리 중 문구를 표시한다.
+4. #3 작업 트리의 `TextServerSession`은 유효한 요청에 계정 조회 없이 같은 요청 번호와 `success = true`를 담은 `S_LOGIN_RESULT`(1004)를 요청자에게만 보낸다. 텍스트 방송은 발생하지 않는다.
+5. Network가 응답 종류와 요청 번호를 확인한 뒤 게임 스레드에서 Auth에 결과를 전달한다. 성공하면 위젯이 “로그인되었습니다.”를 표시하고 입력은 비활성 상태로 유지한다. 거절이나 통신 오류가 발생하면 오류 문구를 표시하고 다시 입력할 수 있다.
+
+### 요청·응답 메시지를 추가하는 방법
+
+- 공용 `Enum.proto`와 `Protocol.proto`에 ID와 메시지를 정의한다. 현재 `SendRequest()`는 요청과 응답 모두에 `uint64 request_id`가 있어야 한다. 서버는 같은 번호를 돌려준다.
+- [JHProtocol.cpp](../../JHGame/Source/JHProtocol/Private/JHProtocol.cpp)의 `IsResponsePacketId()`에 응답 ID를 등록한다. 방송은 `IsServerPacketId()`에 등록하고 `OnPacketReceived`에서 해당 메시지로 역직렬화한다.
+- [Auth의 로그인 예시](../../JHGame/Source/JHGame/Auth/JHAuthSubsystem.cpp)처럼 담당 서브시스템의 구현 파일에서 `JHMessages.h`를 포함하고 요청 객체를 만든다. 요청 필드를 채우고 요청 패킷 ID, 응답 패킷 ID, 요청 객체, `this`, `&UJHAuthSubsystem::HandleLoginResponse`를 `SendRequest()`에 넘긴다. Network는 처리 함수의 두 번째 인자에서 응답 타입을 추론하고 `CreateUObject()`로 수신 객체를 약하게 참조한다. 지정한 패킷 ID와 메시지 타입이 서로 맞는지는 호출자가 확인한다.
+- [Network](../../JHGame/Source/JHGame/Network/JHNetworkSubsystem.h)가 요청 번호를 설정하고 공통 직렬화 함수를 호출한다. 응답은 콜백에 지정한 타입으로 한 번 파싱한다. 통신 성공 시 Auth가 `S_LOGIN_RESULT::success()`를 읽는다. 통신 오류 시 응답 포인터는 `nullptr`이다. 포인터는 콜백 안에서만 사용하고 UI에는 처리 결과만 전달한다.
 
 ## Assert 매크로와 빌드 구성
 
@@ -83,7 +101,18 @@ static_assert(sizeof(PacketHeader) == 4, "PacketHeader must be 4 bytes");
 
 이 표는 UE 5.8.2의 기본 설정을 기준으로 한다. Shipping은 패키징된 게임 타깃이다. `USE_CHECKS_IN_SHIPPING`과 `USE_ENSURES_IN_SHIPPING`으로 해당 진단 설정을 변경할 수 있다. `ensureAlways`의 `Always`는 진단이 켜져 있을 때 같은 위치의 반복 실패도 보고한다는 뜻이다.
 
-현재 로그인 코드는 `CreateWidget()`을 먼저 호출하고 `JH_ASSERT_DEV`로 결과를 검사한다. 이어지는 `if (LoginWidget)`이 모든 빌드에서 결과를 확인하므로, Shipping에서 위젯 생성에 실패하면 `Open()`을 건너뛴다. 위젯 초기화 시 필수 `BindWidget` 4개와 화면을 열 때 소유 컨트롤러도 `JH_ASSERT_DEV`로 검사한다. 반드시 호출해야 하는 함수를 `check(InitializeSomething())`처럼 넣으면 Shipping에서 호출이 빠질 수 있다. 실행 중 발생할 수 있는 실패에는 일반 `if`로 처리 경로를 둔다.
+현재 로그인 코드는 `CreateWidget()`을 먼저 호출하고 `JH_ASSERT(IsValid(LoginWidget), ...)`로 결과를 검사한 뒤 `Open()`을 호출한다. `OnLoad()`의 필수 `BindWidget` 4개와 Auth 서브시스템, `OnOpen()`의 소유 컨트롤러도 `JH_ASSERT`로 검사한다. 별도의 위젯 생성 실패 복구 분기는 없다.
+
+프로젝트의 [JHAssert.h](../../JHGame/Source/JHGame/JHAssert.h)는 엔진 검사 설정과 별개로 다음 계약을 제공한다.
+
+| 검사 | 적용 범위 | 실패 시 동작 |
+|---|---|---|
+| `JH_STATIC_ASSERT` | 컴파일 시점 | `static_assert`로 빌드 실패 |
+| `JH_ASSERT` | Shipping을 포함한 모든 빌드 | 조건을 평가하고 `LowLevelFatalError` 및 `std::abort()`로 종료 |
+| `JH_ASSERT_DBG` | Debug | `JH_ASSERT`와 동일하며 다른 구성에서는 조건을 평가하지 않음 |
+| `JH_ASSERT_DEV` | Debug / Development | `JH_ASSERT`와 동일하며 다른 구성에서는 조건을 평가하지 않음 |
+
+반드시 호출해야 하는 동작은 Assert 밖에서 먼저 실행하고 결과만 검사한다. 입력 오류·통신 실패처럼 예상 가능한 실패는 상태 코드와 일반 분기로 처리한다.
 
 Project JH 백엔드의 `CORE_STATIC_ASSERT`는 `static_assert`를 감싼다. `CORE_ASSERT`는 백엔드의 Debug와 Release 모두에서 조건을 한 번 평가하고 실패하면 즉시 종료한다.
 
@@ -97,8 +126,8 @@ Project JH 백엔드의 `CORE_STATIC_ASSERT`는 `static_assert`를 감싼다. `C
 
 ## LOCTEXT와 안내 문구
 
-`#define LOCTEXT_NAMESPACE "JHLogin"`은 이 소스 파일의 `LOCTEXT()` 호출에 쓰이는 번역 네임스페이스를 정한다. 예를 들어 `LOCTEXT("InvalidEmail", "이메일 형식을 확인해 주세요.")`는 네임스페이스 `JHLogin`, 키 `InvalidEmail`, 원문으로 구성된 `FText`다. 같은 문구의 번역 식별자가 유지되도록 키를 안정적으로 관리하고, 파일 끝에서 `#undef LOCTEXT_NAMESPACE`로 매크로 정의를 끝낸다.
+`#define LOCTEXT_NAMESPACE "JHLogin"`은 이 소스 파일의 `LOCTEXT()` 호출에 쓰이는 번역 네임스페이스를 정한다. 예를 들어 `LOCTEXT("Pending", "로그인 요청을 처리하고 있습니다.")`는 네임스페이스 `JHLogin`, 키 `Pending`, 원문으로 구성된 `FText`다. 같은 문구의 번역 식별자가 유지되도록 키를 안정적으로 관리하고, 파일 끝에서 `#undef LOCTEXT_NAMESPACE`로 매크로 정의를 끝낸다.
 
-화면 안내처럼 번역하는 문구에는 `FText`를 유지하고, 현재 이메일 형식 검사처럼 문자열 분석이 필요한 지점에서 `FString`으로 변환한다.
+화면 안내처럼 번역하는 문구에는 `FText`를 유지하고, 입력 값을 Auth에 전달할 때는 `FString`으로 변환한다. 이메일 형식 검사는 Auth가 담당한다.
 
 [언리얼 텍스트 현지화](https://dev.epicgames.com/documentation/unreal-engine/text-localization-in-unreal-engine)

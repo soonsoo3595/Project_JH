@@ -18,6 +18,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI")
 	void Unload();
 
+	// 화면 표시와 숨김은 Open()/Close()로만 한다.
+	// SetVisibility로 직접 숨기면 OnClose()가 호출되지 않고 Open()으로 다시 표시되지 않는다.
 	UFUNCTION(BlueprintCallable, Category = "UI")
 	void Open();
 

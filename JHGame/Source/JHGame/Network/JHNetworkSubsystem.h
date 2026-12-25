@@ -9,7 +9,7 @@
 #include "JHNetworkSubsystem.generated.h"
 
 DECLARE_DELEGATE_OneParam(FJHPacketSent, EJHStatusCode);
-DECLARE_DELEGATE_TwoParams(FJHRequestCompleted, EJHStatusCode, bool);
+DECLARE_DELEGATE_OneParam(FJHRequestFinished, EJHStatusCode);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FJHPacketReceived, Protocol::PacketId, const TArray<uint8>&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FJHNetworkDisconnected, EJHStatusCode);
 
@@ -23,19 +23,50 @@ public:
 	virtual ~UJHNetworkSubsystem() override;
 	virtual void Deinitialize() override;
 
-	// 첫 송신 요청에서 연결을 시작하고 이후 송신에서 같은 연결을 사용한다.
-	// Success는 작업 접수이며 모든 결과 통지는 게임 스레드에서 수행한다.
 	EJHStatusCode SendPacket(Protocol::PacketId InPacketId, const TArray<uint8>& InPayload, const FJHPacketSent& InCompletion);
 
-	// 페이로드 생성 함수는 호출 중에만 사용한다. 응답 ID와 요청 ID가 일치할 때 완료한다.
-	// 현재 연결당 하나의 응답 대기 요청을 허용한다. 완료 시 서버의 처리 성공 여부를 전달한다.
-	// GameInstance 종료 시 진행 중인 작업과 결과 콜백은 폐기한다.
+	// 요청과 응답에 request_id가 필요하며 한 번에 한 요청만 기다린다.
+	// 응답 포인터는 콜백 실행 중에만 유효하며 통신 오류 시 nullptr이다.
+	template <typename TRequest, typename TReceiver, typename TResponse>
 	EJHStatusCode SendRequest(Protocol::PacketId InPacketId, Protocol::PacketId InResponsePacketId,
-		TFunctionRef<bool(uint64, TArray<uint8>&)> InEncode, const FJHRequestCompleted& InCompletion);
+		TRequest& InRequest, TReceiver* InReceiver, void (TReceiver::*InHandler)(EJHStatusCode, const TResponse*))
+	{
+		using FResponseHandler = TDelegate<void(EJHStatusCode, const TResponse*)>;
+		const FResponseHandler Handler = FResponseHandler::CreateUObject(InReceiver, InHandler);
+		const TSharedRef<TResponse> Response = MakeShared<TResponse>();
+
+		return SendRequestInternal(InPacketId, InResponsePacketId,
+			// 1. 요청은 즉시 직렬화하므로 참조로 받는다.
+			[&InRequest](uint64 InRequestId, TArray<uint8>& OutPayload)
+			{
+				InRequest.set_request_id(InRequestId);
+				return FJHProtocol::SerializeMessage(InRequest, OutPayload);
+			},
+			// 2. 응답을 복원하고 요청 번호를 읽는다.
+			[Response](const TArray<uint8>& InPayload, uint64& OutRequestId)
+			{
+				if (FJHProtocol::DeserializeMessage(InPayload, *Response) == false)
+				{
+					return false;
+				}
+				OutRequestId = Response->request_id();
+				return OutRequestId != 0;
+			},
+			// 3. 수신 객체가 유효하면 결과를 전달한다.
+			FJHRequestFinished::CreateLambda([Response, Handler](EJHStatusCode InStatusCode)
+			{
+				Handler.ExecuteIfBound(InStatusCode, InStatusCode == EJHStatusCode::Success ? &Response.Get() : nullptr);
+			}));
+	}
 
 public:
-	FJHPacketReceived OnPacketReceived;
-	FJHNetworkDisconnected OnDisconnected;
+	FJHPacketReceived		OnPacketReceived;	// 방송처럼 요청에 대한 응답이 아닌 패킷을 알린다.
+	FJHNetworkDisconnected	OnDisconnected;		// 연결이 끊긴 이유를 알린다.
+
+private:
+	using FResponseDecoder = TFunction<bool(const TArray<uint8>&, uint64&)>;
+	EJHStatusCode SendRequestInternal(Protocol::PacketId InPacketId, Protocol::PacketId InResponsePacketId,
+		TFunctionRef<bool(uint64, TArray<uint8>&)> InEncode, const FResponseDecoder& InDecode, const FJHRequestFinished& InCompletion);
 
 private:
 	bool StartConnection();
@@ -43,19 +74,25 @@ private:
 	void CompleteSend(double InSentTimeSeconds);
 	void HandlePacketReceived(Protocol::PacketId InPacketId, const TArray<uint8>& InPayload);
 	void CheckResponseTimeout(double InTimeSeconds);
-	void CompleteRequest(const EJHStatusCode InStatusCode, bool bInSuccess);
+	void CompleteRequest(const EJHStatusCode InStatusCode);
 	void ResetRequest();
 	void ShutdownConnection();
 
 private:
-	TUniquePtr<FJHTcpConnection> Connection;
-	FTSTicker::FDelegateHandle TickerHandle;
-	FJHPacketSent Completion;
-	FJHRequestCompleted RequestCompletion;
-	double ResponseDeadline = 0.0;
-	uint64 NextRequestId = 1;
-	uint64 PendingRequestId = 0;
-	Protocol::PacketId ExpectedResponsePacketId = Protocol::PACKET_ID_UNSPECIFIED;
-	bool bSendPending = false;
-	bool bShuttingDown = false;
+	TUniquePtr<FJHTcpConnection> Connection;	// 소켓 송수신을 담당하는 연결 객체
+	FTSTicker::FDelegateHandle TickerHandle;	// TickNetwork 등록을 해제할 때 쓰는 핸들
+	FJHPacketSent Completion;					// 송신이 끝나면 실행할 콜백
+	FResponseDecoder DecodeResponse;			// 응답을 읽고 요청 번호를 꺼내는 함수
+	FJHRequestFinished RequestCompletion;		// 서버 응답이나 통신 실패를 전달할 콜백
+
+private:
+	double ResponseDeadline = 0.0;				// 응답을 기다릴 마지막 시각. 0이면 아직 기한이 없다.
+	uint64 NextRequestId = 1;					// 다음 요청에 부여할 번호
+	uint64 PendingRequestId = 0;				// 응답을 기다리는 요청 번호. 0이면 대기 중인 요청이 없다.
+
+	// 기다리는 응답의 종류. 예를 들어 S_LOGIN_RESULT
+	Protocol::PacketId ExpectedResponsePacketId = Protocol::PACKET_ID_UNSPECIFIED; 
+
+	bool bSendPending = false;					// 송신 완료를 기다리는 중인지 여부
+	bool bShuttingDown = false;					// 종료 중이라 새 요청을 받지 않는지 여부
 };

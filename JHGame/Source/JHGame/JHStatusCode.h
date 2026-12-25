@@ -10,13 +10,12 @@ enum class EJHStatusCode : int32
 	AuthInvalidEmail,
 	AuthMissingPassword,
 	AuthAlreadyPending,
+	AuthLoginRejected,
 	NetworkNotConnected,
 	NetworkBusy,
 	NetworkPacketTooLarge,
 	NetworkSendFailed,
 	NetworkSerializeFailed,
-	AuthTestPacketConfirmed,
-	AuthTestPacketRejected,
 	NetworkDisconnected,
 	NetworkReceiveFailed,
 	NetworkResponseTimeout,
@@ -35,6 +34,8 @@ inline FText GetJHStatusMessage(const EJHStatusCode InStatusCode)
 		return NSLOCTEXT("JHStatusCode", "AuthMissingPassword", "비밀번호를 입력해 주세요.");
 	case EJHStatusCode::AuthAlreadyPending:
 		return NSLOCTEXT("JHStatusCode", "AuthAlreadyPending", "로그인 요청을 처리하고 있습니다.");
+	case EJHStatusCode::AuthLoginRejected:
+		return NSLOCTEXT("JHStatusCode", "AuthLoginRejected", "로그인 요청이 거부되었습니다.");
 	case EJHStatusCode::NetworkNotConnected:
 		return NSLOCTEXT("JHStatusCode", "NetworkNotConnected", "서버에 연결되어 있지 않습니다.");
 	case EJHStatusCode::NetworkBusy:
@@ -45,10 +46,6 @@ inline FText GetJHStatusMessage(const EJHStatusCode InStatusCode)
 		return NSLOCTEXT("JHStatusCode", "NetworkSendFailed", "서버로 패킷을 전송하지 못했습니다.");
 	case EJHStatusCode::NetworkSerializeFailed:
 		return NSLOCTEXT("JHStatusCode", "NetworkSerializeFailed", "패킷을 생성하지 못했습니다.");
-	case EJHStatusCode::AuthTestPacketConfirmed:
-		return NSLOCTEXT("JHStatusCode", "AuthTestPacketConfirmed", "서버의 검증용 패킷 응답을 확인했습니다.");
-	case EJHStatusCode::AuthTestPacketRejected:
-		return NSLOCTEXT("JHStatusCode", "AuthTestPacketRejected", "서버가 검증용 요청을 거부했습니다.");
 	case EJHStatusCode::NetworkDisconnected:
 		return NSLOCTEXT("JHStatusCode", "NetworkDisconnected", "서버 연결이 종료되었습니다.");
 	case EJHStatusCode::NetworkReceiveFailed:

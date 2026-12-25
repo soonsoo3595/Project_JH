@@ -30,7 +30,13 @@ public class JHProtocol : ModuleRules
 			throw new BuildException("Protobuf 30.0 protoc를 찾을 수 없습니다: {0}", Protoc);
 		}
 
+		// 생성 옵션 변경 시에도 기존 생성 코드를 갱신한다.
 		DateTime LatestInput = File.GetLastWriteTimeUtc(Protoc);
+		DateTime RulesTime = File.GetLastWriteTimeUtc(Path.Combine(ModuleDirectory, "JHProtocol.Build.cs"));
+		if (RulesTime > LatestInput)
+		{
+			LatestInput = RulesTime;
+		}
 		foreach (string Name in SchemaNames)
 		{
 			string Schema = Path.Combine(SchemaDir, Name + ".proto");
@@ -69,7 +75,7 @@ public class JHProtocol : ModuleRules
 			File.Delete(GenerationStamp);
 			ProcessStartInfo Info = new ProcessStartInfo(Protoc) { UseShellExecute = false, CreateNoWindow = true };
 			Info.ArgumentList.Add("--proto_path=" + SchemaDir);
-			Info.ArgumentList.Add("--cpp_out=" + Generated);
+			Info.ArgumentList.Add("--cpp_out=dllexport_decl=JHPROTOCOL_API:" + Generated);
 			foreach (string Name in SchemaNames)
 			{
 				Info.ArgumentList.Add(Path.Combine(SchemaDir, Name + ".proto"));
