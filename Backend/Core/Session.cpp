@@ -481,9 +481,11 @@ int32 PacketSession::OnRecv(BYTE* buffer, int32 length)
 	while (length - processLength >= headerSize)
 	{
 		PacketHeader header;
-		// 앞 패킷 길이에 따라 헤더 위치가 정렬되지 않을 수 있다.
-		std::memcpy(&header, buffer + processLength, sizeof(header));
-		if (header.size < headerSize)
+		// 정렬되지 않은 위치에서도 호스트 바이트 순서에 의존하지 않고 읽는다.
+		const BYTE* data = buffer + processLength;
+		header.size = static_cast<uint16>(data[0] | (static_cast<uint16>(data[1]) << 8));
+		header.id = static_cast<uint16>(data[2] | (static_cast<uint16>(data[3]) << 8));
+		if (header.size < headerSize || header.size > MAX_PACKET_SIZE)
 		{
 			// 잘못된 수신 길이로 전달해 기존 ProcessRecv 오류 처리에서 연결을 종료한다.
 			return -1;

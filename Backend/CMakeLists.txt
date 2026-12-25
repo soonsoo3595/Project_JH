@@ -70,6 +70,8 @@ add_library(jh_backend_core STATIC
     Core/Logger.h
     Core/WinsockRuntime.cpp
     Core/WinsockRuntime.h
+    Protocol/TextPacket.h
+    Protocol/TextPacket.cpp
 )
 # 공유 프로토콜 원본을 Core의 Protocol 필터에 표시한다.
 set(backend_protocol_files
@@ -112,10 +114,10 @@ target_include_directories(jh_backend_core PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/g
 target_include_directories(jh_backend_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(jh_backend_core PUBLIC jh_backend_options protobuf::libprotobuf PRIVATE ws2_32 shell32)
 
-add_executable(jh_backend_server Server/Main.cpp)
+add_executable(jh_backend_server Server/Main.cpp Server/TextServerSession.h Server/TextServerSession.cpp)
 target_link_libraries(jh_backend_server PRIVATE jh_backend_core)
 
-add_executable(jh_backend_test_client TestClient/Main.cpp)
+add_executable(jh_backend_test_client TestClient/Main.cpp TestClient/TextClientSession.h TestClient/TextClientSession.cpp)
 target_link_libraries(jh_backend_test_client PRIVATE jh_backend_core)
 
 foreach(backend_target IN ITEMS jh_backend_core jh_backend_server jh_backend_test_client)

@@ -6,6 +6,9 @@
 #include "Core/CoreTLS.h"
 #include "Core/Memory.h"
 #include "Core/Session.h"
+#include "TestClient/TextClientSession.h"
+#include <iostream>
+#include <string>
 
 void DoWorkerThread(ClientServiceRef& service)
 {
@@ -50,9 +53,14 @@ int main()
 	const StatusCode addressResult = serverAddress.SetAddress("127.0.0.1", 7777);
 	CORE_ASSERT(addressResult == StatusCode::SC_SUCCESS);
 
+	std::shared_ptr<TextClientSession> textSession;
 	ClientServiceRef clientService = MakeShared<ClientService>(
 		serverAddress,
-		MakeShared<Session>,
+		[&textSession]() -> SessionRef
+		{
+			textSession = MakeShared<TextClientSession>();
+			return textSession;
+		},
 		1
 	);
 
@@ -75,6 +83,18 @@ int main()
 			DoWorkerThread(clientService);
 		});
 
+	// Windows 콘솔 입력은 UTF-8로 읽는다. 리디렉션 입력도 UTF-8을 사용한다.
+	(void)::SetConsoleCP(CP_UTF8);
+	uint64 requestId = 1;
+	std::string text;
+	while (std::getline(std::cin, text))
+	{
+		const StatusCode sendResult = textSession->SendText(requestId++, text);
+		if (sendResult != StatusCode::SC_SUCCESS)
+		{
+			LOG_ERROR("텍스트 요청 송신 실패: %s", GetStatusMessage(sendResult));
+		}
+	}
 
 	GThreadManager->Join();
 
