@@ -9,7 +9,7 @@ StatusCode TextClientSession::SendText(uint64 requestId, const std::string& text
 	request.set_request_id(requestId);
 	request.set_text(text);
 	SendBufferRef buffer;
-	const StatusCode result = TextPacket::MakeBuffer(TextPacketId::C_TEXT_REQUEST, request, buffer);
+	const StatusCode result = TextPacket::MakeBuffer(Protocol::PACKET_ID_C_TEXT_REQUEST, request, buffer);
 	return result == StatusCode::SC_SUCCESS ? Send(buffer) : result;
 }
 
@@ -27,9 +27,9 @@ void TextClientSession::OnRecvPacket(BYTE* buffer, int32 length)
 	const int32 headerSize = static_cast<int32>(sizeof(PacketHeader));
 	const BYTE* body = buffer + headerSize;
 	const int32 bodySize = length - headerSize;
-	switch (static_cast<TextPacketId>(TextPacket::ReadId(buffer)))
+	switch (static_cast<Protocol::PacketId>(TextPacket::ReadId(buffer)))
 	{
-	case TextPacketId::S_TEXT_RESULT:
+	case Protocol::PACKET_ID_S_TEXT_RESULT:
 	{
 		Protocol::S_TEXT_RESULT response;
 		if (response.ParseFromArray(body, bodySize) && Protocol::TextResult_IsValid(response.result()))
@@ -39,7 +39,7 @@ void TextClientSession::OnRecvPacket(BYTE* buffer, int32 length)
 		}
 		break;
 	}
-	case TextPacketId::S_TEXT_BROADCAST:
+	case Protocol::PACKET_ID_S_TEXT_BROADCAST:
 	{
 		Protocol::S_TEXT_BROADCAST broadcast;
 		if (broadcast.ParseFromArray(body, bodySize))

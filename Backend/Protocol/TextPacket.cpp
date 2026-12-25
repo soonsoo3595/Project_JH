@@ -6,7 +6,7 @@ uint16 TextPacket::ReadId(const BYTE* buffer)
 	return static_cast<uint16>(buffer[2] | (static_cast<uint16>(buffer[3]) << 8));
 }
 
-StatusCode TextPacket::MakeBuffer(TextPacketId id, const google::protobuf::MessageLite& message, OUT SendBufferRef& buffer)
+StatusCode TextPacket::MakeBuffer(Protocol::PacketId id, const google::protobuf::MessageLite& message, OUT SendBufferRef& buffer)
 {
 	const int32 headerSize = static_cast<int32>(sizeof(PacketHeader));
 	const std::size_t bodySize = message.ByteSizeLong();
