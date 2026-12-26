@@ -119,5 +119,8 @@ public:
 protected:
 	int32 OnRecv(BYTE* buffer, int32 length) override final;
 	// 헤더를 포함한 패킷이다. buffer는 콜백이 반환되기 전까지만 사용한다.
-	virtual void OnRecvPacket(BYTE* buffer, int32 length) = 0;
+	// false는 치명 오류다. 파싱을 멈추고 기존 수신 오류 경로에서 종료한다.
+	virtual bool ProcessRecvPacket(BYTE* buffer, int32 length) { OnRecvPacket(buffer, length); return true; }
+	// 기존 void 콜백을 구현한 파생 세션의 호환 경로다.
+	virtual void OnRecvPacket(BYTE*, int32) {}
 };

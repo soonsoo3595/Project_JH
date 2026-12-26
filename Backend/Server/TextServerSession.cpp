@@ -4,11 +4,11 @@
 #include "Core/Service.h"
 #include "Core/Logger.h"
 
-void TextServerSession::OnRecvPacket(BYTE* buffer, int32 length)
+bool TextServerSession::ProcessRecvPacket(BYTE* buffer, int32 length)
 {
 	if (IsConnected() == false)
 	{
-		return;
+		return true;
 	}
 	const int32 headerSize = static_cast<int32>(sizeof(PacketHeader));
 	const uint16 packetId = TextPacket::ReadId(buffer);
@@ -18,8 +18,7 @@ void TextServerSession::OnRecvPacket(BYTE* buffer, int32 length)
 		if (loginRequest.ParseFromArray(buffer + headerSize, length - headerSize) == false || loginRequest.request_id() == 0)
 		{
 			LOG_ERROR("잘못된 로그인 요청 패킷");
-			(void)Disconnect();
-			return;
+			return false;
 		}
 
 		// 임시 로그인은 계정 인증 없이 요청한 세션에만 성공을 알린다.
@@ -35,9 +34,9 @@ void TextServerSession::OnRecvPacket(BYTE* buffer, int32 length)
 		if (loginResult != StatusCode::SC_SUCCESS)
 		{
 			LOG_ERROR("로그인 결과 송신 실패: %s", GetStatusMessage(loginResult));
-			(void)Disconnect();
+			return false;
 		}
-		return;
+		return true;
 	}
 
 	Protocol::C_TEXT_REQUEST request;
@@ -45,15 +44,13 @@ void TextServerSession::OnRecvPacket(BYTE* buffer, int32 length)
 		|| request.ParseFromArray(buffer + headerSize, length - headerSize) == false)
 	{
 		LOG_ERROR("잘못된 텍스트 요청 패킷");
-		(void)Disconnect();
-		return;
+		return false;
 	}
 
 	std::shared_ptr<Service> service = GetService();
 	if (service == nullptr)
 	{
-		(void)Disconnect();
-		return;
+		return false;
 	}
 	Protocol::S_TEXT_BROADCAST broadcast;
 	broadcast.set_sender_session_id(GetSessionId());
@@ -83,4 +80,5 @@ void TextServerSession::OnRecvPacket(BYTE* buffer, int32 length)
 	{
 		LOG_ERROR("텍스트 처리 결과 송신 실패: %s", GetStatusMessage(result));
 	}
+	return true;
 }

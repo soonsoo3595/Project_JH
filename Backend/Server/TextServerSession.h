@@ -5,5 +5,5 @@
 class TextServerSession : public PacketSession
 {
 protected:
-	void OnRecvPacket(BYTE* buffer, int32 length) override;
+	bool ProcessRecvPacket(BYTE* buffer, int32 length) override;
 };

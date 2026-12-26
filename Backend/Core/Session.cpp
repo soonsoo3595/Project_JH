@@ -495,7 +495,10 @@ int32 PacketSession::OnRecv(BYTE* buffer, int32 length)
 			break;
 		}
 
-		OnRecvPacket(buffer + processLength, header.size);
+		if (ProcessRecvPacket(buffer + processLength, header.size) == false)
+		{
+			return -1;
+		}
 		processLength += header.size;
 	}
 	return processLength;
