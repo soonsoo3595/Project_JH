@@ -1,6 +1,6 @@
 # Project JH 저장소와 작업 관리
 
-최종 갱신: 2026-12-09 (Asia/Seoul)
+최종 갱신: 2026-12-13 (Asia/Seoul)
 
 ## 현재 결정 상태
 
@@ -18,7 +18,7 @@ GitHub 공개 단일 저장소에서 백엔드·UE 프로젝트·문서를 함�
 | --- | --- |
 | Backend/ | 독립 C++17 IOCP 서버 |
 | JHGame/ | UE 클라이언트·Dedicated Server 및 에셋 |
-| Backend/Protocol/ | TCP + Protobuf 통신 명세 |
+| Backend/Protocol/ | UE·Backend 공용 Protobuf 원본(Enum.proto·Struct.proto·Protocol.proto). 양측 생성 경로가 함께 참조하며 UE 중복 Schema는 사용하지 않는다. #3 스키마 반영과 백엔드 구현 통합은 구분한다. |
 | Tests/ | 해당 변경에 필요한 단위·통합·부하 검증 |
 | Infrastructure/ | DB 스키마·배포 설정 |
 | docs/project/ | 운영 규칙과 전체 상태 |
@@ -27,8 +27,8 @@ GitHub 공개 단일 저장소에서 백엔드·UE 프로젝트·문서를 함�
 
 ## Git 운영
 
-- GitHub 이슈 담당자는 항상 사용자 계정 soonsoo3595로 지정한다. 개인 프로젝트의 실제 작업 담당 기준이며 세션별 역할 분담과 구분한다. 마일스톤·이슈 기한은 사용자가 명시하기 전까지 미정으로 둔다.
-- 이슈 본문에 `담당 및 보조 세션` 항목을 넣고 담당자·최종 의사결정자인 @soonsoo3595와 세션별 보조 역할을 구분한다. 세션 등록 상태는 team.md를 따르며 미등록 역할은 명시한다. 항목 작성만으로 세션 생성·구현·코드 리뷰·QA를 자동 시작하거나 배정하지 않는다.
+- 2026-12-13 사용자 위임에 따라 완료 기준과 실제 결과가 확인된 이슈는 PM이 Git 세션과 조율해 별도 확인 없이 완료로 닫는다. 완료 근거·실행/미실행 검증·남은 범위를 이슈에 기록하고 미해결 차단 사항이 있으면 열린 상태를 유지한다. 코드 통합 여부와 이슈 목적 달성 여부는 각각 명시한다.
+- GitHub 이슈 담당자는 항상 soonsoo3595이며 기한은 사용자가 지정하기 전까지 미정이다. 본문에는 담당자·최종 결정자와 별도로 담당 및 보조 세션을 기록하고 team.md의 등록 상태를 따른다.
 
 - 최초 초기화는 사용자 요청에 따라 현재 문서를 main의 초기 커밋으로 보존하고 같은 기준에서 dev를 생성한다. 이는 최초 기준 구성이며 후속 작업은 아래 작업 브랜치 규칙을 따른다.
 - 작업 브랜치는 dev에서 분기하고 PR로 dev에 통합한다. release에서 배포를 검증하고 main에 통합한다. 최종 병합 결정은 사용자가 한다.
@@ -85,11 +85,15 @@ Fix는 기능 수정, Debug는 버그 수정으로 구분한다. 태그 존재�
 
 ## 파일 관리
 
+- 사용자 후속 요청으로 JHGame/Content 아래 Characters/Mannequins/·Input/·LevelPrototyping/·ThirdPerson/·Variant_Combat/·Variant_Platforming/·Variant_SideScrolling/ 템플릿 에셋 경로를 제외한다. Source 코드는 사용자가 직접 확인·정리하며, 후속 지정한 Source/JHGame/Variant_Combat/·Variant_Platforming/·Variant_SideScrolling/ 세 폴더는 예외로 제외한다. 그 외 Source는 추적 후보를 유지한다. 현재 Content 후보는 0개이며 새 체크아웃의 동일 템플릿 맵·캐릭터 재현에는 로컬 템플릿이 필요하다. Content 전체·모든 .uasset 제외는 적용하지 않아 향후 자체 에셋 공개 여부는 별도로 결정한다.
+
+- 2026-12-13 사용자 결정으로 에셋은 기본적으로 공유하지 않으며 루트 Asset/에 상용 에셋을 로컬 보관한다. /Asset/·/JHGame/Content/__ExternalActors__/·/JHGame/Content/__ExternalObjects__/는 Git 제외다. ExternalActors/Objects는 레벨 원본일 수 있어 다른 체크아웃에서 레벨을 온전히 재현하지 못할 수 있다. Content 전체나 모든 .uasset을 일괄 제외한 상태는 아니며 Blueprint 등 나머지 원본의 추적·공개 범위는 별도 결정한다. LFS 속성은 추적을 선택한 바이너리의 저장 방식이며 공개 범위를 결정하지 않는다.
+
 - 사용자 요청에 따라 테스트 소스는 로컬에 작성·보관하고 Git에 포함하지 않는다. 현재 구체적인 제외 경로는 `/Backend/Tests/`이며 테스트 클라이언트인 `Backend/TestClient/`는 제외하지 않는다. 다른 테스트 경로를 만들 때도 이 정책에 맞춰 제외 규칙을 추가한다. CMake는 로컬 로거 테스트 소스 두 개가 모두 있을 때만 해당 타깃을 등록하며 테스트 없는 체크아웃에서도 서버·테스트 클라이언트를 구성·빌드할 수 있게 유지한다.
 
 - 날짜별 세션 로그는 `.gitignore`로 제외하고 로컬에만 보관한다. 공통 `docs/sessions/TEMPLATE.md`는 Git 추적을 유지한다. 사용자 요청으로 로컬 Git 이력을 새로 초기화하여 날짜별 로그가 첫 커밋부터 포함되지 않도록 한다.
 - 엔진 소스는 프로젝트 저장소에 포함하지 않는 것을 기본으로 한다. 엔진 버전·소스 커밋·빌드 절차는 실제 확인 후 기록한다.
-- UE 생성 파일·캐시·빌드 결과·비밀 정보는 Git 추적에서 제외한다. `.gitignore`의 구체적인 규칙은 초기 설정에서 정한다.
-- 바이너리 에셋의 Git LFS 적용 범위와 잠금 정책은 초기 설정에서 결정한다. 다른 세션과 같은 에셋을 동시에 수정하지 않는다.
+- UE 생성 파일·캐시·빌드 결과·비밀 정보는 Git 추적에서 제외한다. JHGame 루트의 생성 .sln/.slnx·UpgradeLog.htm·Backup과 프로젝트 IDE 개인 상태도 제외한다. Source/Config/.uproject/.vsconfig는 추적 후보로 유지한다. Content는 아래 에셋 비공유 기본 정책·정확한 제외 경로·원본별 후속 결정을 적용하며 폴더 전체가 공개 승인된 것으로 취급하지 않는다.
+- JHGame/.gitattributes에 따라 .uasset/.umap은 LFS(filter/diff/merge=lfs, -text, lockable)를 사용한다. 수정 전 git lfs lock <경로>, 완료 후 git lfs unlock <경로>로 운영하며 같은 에셋을 동시에 수정하지 않는다. 저장소 로컬 필터·훅 설치와 실제 clean 포인터는 확인했으며 원격 잠금·서버 강제 정책은 미검증이다. lockable 에셋은 후속 checkout에서 잠금 전 읽기 전용일 수 있다. cpp/h/cs/ini/uproject/.vsconfig는 text/eol=crlf를 적용하며 인코딩을 재변환하지 않는다.
 - 유료 에셋과 원본 공개가 허용되지 않는 외부 에셋은 `.gitignore`로 제외한다. 제외 경로는 에셋 배치 시 정하며 강제 추가나 Git LFS로 공개 제외 정책을 우회하지 않는다.
 - 외부 에셋은 원본 공개 조건과 게임에 포함한 배포 조건을 구분해 기록한다. 코드 라이선스를 에셋에 자동 적용하지 않는다.
