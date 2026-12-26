@@ -1,6 +1,6 @@
 # Project JH 코딩 규약
 
-최종 갱신: 2026-12-07 (Asia/Seoul)
+최종 갱신: 2026-12-15 (Asia/Seoul)
 상태: 이전 프로젝트 규약에서 적용 가능한 항목을 옮긴 초기 문서. 확정 규칙과 제안을 구분한다.
 
 ## 적용 범위
@@ -43,6 +43,7 @@
 - 2026-10-24 사용자 결정에 따라 직접 작성하는 프로젝트 C++ 코드에 자체 named namespace와 익명 namespace를 사용하지 않는다. 기존 `jh`·`jh::detail`과 이를 보완하던 using 별칭은 제거한다. 파일 내부 전용 함수·객체는 `.cpp`의 `static`으로 범위를 제한한다. `using namespace std`는 사용하지 않고 표준 라이브러리는 `std::`로 명시한다. 표준·엔진·외부·생성 코드의 namespace는 유지하며 해당 API가 요구하는 한정 이름을 사용한다.
 - `auto`는 람다·장황한 반복자 등 타입을 직접 쓰기 어려운 경우로 제한한다. 단순히 초기화식에서 타입이 드러난다는 이유만으로 일반 변수에 확대하지 않는다.
 - 게임 규칙·서버 판정·네트워크 로직은 C++로 구현한다. 에셋 연결·기본값·UI·표현에는 Blueprint를 허용한다.
+- 2026-12-14 사용자 승인 UI 작업 방식은 UMG 디자이너에서 배치·스타일을 구성하고 C++의 `BindWidget`으로 동작을 연결하는 것이다.
 - 2026-10-23 사용자 결정에 따라 직접 작성하는 C++ 소스·헤더는 UTF-8 BOM으로 저장한다. 기존 UTF-16 규칙을 대체한다. 문서·CMake·JSON·`.proto`는 UTF-8을 사용하며 BOM 여부는 각 도구 요구사항을 따른다. 생성·외부 코드의 형식은 임의로 변환하지 않는다.
 - 백엔드 내부의 일반 텍스트는 UTF-8로 다룬다. 프로젝트 `String`은 StlAllocator<char>를 사용하는 basic_string이며 std::string과 다른 타입이다. std::string API 경계에서는 명시적으로 변환한다. Protobuf `string`과 로그 파일도 UTF-8을 사용한다. 패킷 원시 데이터는 텍스트와 구분한 바이트 버퍼로 다룬다.
 - UTF-16이 필요한 Windows API 및 UE 문자열 타입과는 경계에서 명시적으로 변환한다. `wchar_t` 메모리를 패킷 문자열로 그대로 전송하지 않는다. 콘솔 출력은 공통 로거의 출력 대상 처리로 다루며 시스템 전체 코드 페이지 변경을 요구하지 않는다. 현재 백엔드 로거는 실제 콘솔에 UTF-16 `WriteConsoleW`, 파일·파이프에는 UTF-8을 사용한다. 구현 범위와 제한은 `status.md` 및 `Backend/README.md`를 따른다.
@@ -89,29 +90,95 @@
 - 들여쓰기는 탭을 사용하고 표시 폭은 4로 설정한다.
 - 중괄호는 새 줄에 작성하며 한 문장 조건문·반복문에서도 생략하지 않는다.
 
+## 헤더 선언 순서 — 확정
+
+- 2026-12-15 사용자 규칙: 접근 지정자는 `public` → `protected`(필요 시) → `private` 순서로 배치한다.
+- 각 접근 범위 안의 함수 선언은 생성자 → 소멸자 → 가상함수(`override` 포함) → 일반 사용자 정의 함수 순서로 배치한다.
+- 함수 선언부와 멤버 변수 선언부 사이에는 빈 줄을 두고 접근 지정자를 다시 명시한다. 같은 접근 권한이어도 반복한다. 예: `private:` 함수 선언들 → 빈 줄 → `private:` 멤버 변수들. 기존 접근 범위·함수 순서는 유지한다.
+- 이번 규칙 확정만으로 기존 헤더를 일괄 수정하지 않는다.
+
 ## UE 이름·서식 — 확정
 
 - 타입은 UE 접두사를 사용한다. 예: `AJHCharacter`, `UJHGameInstance`, `FPlayerData`.
+- 2026-12-13 사용자 결정으로 공통 기반 C++ 클래스는 `{UE접두사}JH{역할}Base`로 명명한다. 예: `AJHGameModeBase`, `AJHPlayerControllerBase`, `AJHCharacterBase`.
+- 기능별 C++ 클래스는 `{UE접두사}JH{기능}{역할}`로 명명한다. 예: `AJHLoginGameMode`, `AJHLoginPlayerController`.
+- C++ 파일명은 클래스명에서 UE 접두사만 제외한다. 예: `AJHLoginGameMode`의 파일은 `JHLoginGameMode.h`·`JHLoginGameMode.cpp`다.
+- 공통 기반은 공유할 책임이 있을 때, 기능별 클래스는 동작이 달라질 때만 추가한다. 명명 규칙 승인만으로 클래스 생성이나 기존 이름 일괄 변경을 진행하지 않는다.
 - 함수는 `RequestMatch()`처럼 PascalCase로 작성한다.
-- 일반 변수·매개변수와 멤버 변수는 `SessionId`처럼 PascalCase로 작성한다. 멤버 변수에 별도 `_` 접두사를 붙이지 않는다.
+- 일반 변수와 멤버 변수는 `SessionId`처럼 PascalCase로 작성한다. 멤버 변수에 별도 `_` 접두사를 붙이지 않는다. 매개변수는 아래 In/Out 규칙을 따른다.
 - bool 변수는 `bConnected`처럼 `b` 접두사를 사용한다. bool 멤버에도 같은 규칙을 적용한다.
 - 들여쓰기는 탭을 사용하고 표시 폭은 4로 설정한다.
 - 중괄호는 새 줄에 작성하며 한 문장 조건문·반복문에서도 생략하지 않는다.
 - 백엔드의 camelCase 및 `_` 멤버 접두사 규칙과 구분한다.
 
+## UE C++ 선언·API 규칙 — 확정
+
+2026-12-15 사용자 채택 항목이다. 기존 코드의 일괄 수정 승인이 아니다.
+
+- 열거형은 `enum class EJH이름`이며 항목은 PascalCase다. 상수도 PascalCase, 매크로는 `JH_대문자_스네이크` 형식이다.
+- 입력 매개변수는 항상 `In` 접두사를 붙인다. 예: `InEmail`, bool은 `bInEnabled`. 출력 매개변수는 `OutResult`, bool은 `bOutSuccess`처럼 작성한다.
+- 숫자·bool·enum 입력은 값으로 전달하고, 복사 비용이 있는 읽기 전용 문자열·구조체는 `const T&`로 전달한다. UObject 입력은 포인터로 전달하며 null 허용 여부를 계약으로 명시한다.
+- 단일 결과는 반환값을 우선하며 실패 사유는 enum으로 표현한다. bool 조회 함수는 `Is`·`Has`·`Can`으로 시작한다.
+- 델리게이트 타입은 `FJHLoginCompleted`, 이벤트는 `OnLoginCompleted`, 처리 함수는 `HandleLoginCompleted` 형식을 따른다. 엔진 override 함수 이름은 유지한다.
+- 각 접근 범위에서는 함수 선언 뒤에 변수를 배치한다. 함수 순서는 위 헤더 선언 규칙을 따른다.
+- `.cpp`는 대응 헤더를 먼저 include하고 리플렉션 헤더의 `*.generated.h`는 마지막 include로 둔다. 필요한 의존성을 직접 포함하며 포인터·참조 선언은 가능한 경우 전방 선언을 활용한다.
+- 변경하지 않는 입력과 멤버 함수에는 `const`를 적용한다. 포인터는 `nullptr`로 초기화하고 가능한 기본값은 선언부에 둔다.
+- UObject 포인터의 null·유효성 검사는 항상 `IsValid`를 사용한다. 엔진 `IsValid`를 적용할 수 없는 일반 C++ raw 포인터까지 확대하지 않는다.
+
+## UE 수명·비동기·오류 처리 — 확정
+
+2026-12-15 사용자 채택 항목이다. 규칙 확정은 Auth 등 기능 구현 승인이 아니다.
+
+- 수명을 유지할 UObject 멤버는 `UPROPERTY()`와 `TObjectPtr<T>`, 관찰 참조는 `TWeakObjectPtr<T>`를 사용한다.
+- GameInstance 서브시스템은 필요할 때 조회하는 것을 기본으로 한다. Tick 등 호출 빈도가 높은 곳에서는 캐싱을 고려하며 특정 인스턴스를 관찰할 필요가 있으면 `TWeakObjectPtr<T>`를 사용한다.
+- 일반 UObject는 `NewObject`, 액터는 `SpawnActor`, 위젯은 `CreateWidget`으로 생성한다.
+- 델리게이트는 UObject 수명을 고려해 바인딩하고 구독 목적이 끝나면 해제한다.
+- 비동기 작업에서 UObject/UI 접근과 결과 델리게이트 호출은 게임 스레드에서 수행한다. 비동기 캡처 객체는 약한 참조 또는 명시적인 수명 보장을 사용한다.
+- 예상 가능한 실패는 반환값·결과 enum으로 표현하고 내부 전제는 `JH_ASSERT`·`JH_ASSERT_DBG`·`JH_ASSERT_DEV`로 검사한다. 전체 빌드용 명칭은 기존 `JH_ASSERT_ALL`에서 `JH_ASSERT`로 변경됐다. `JH_ASSERT`는 모든 빌드에서 검사하며 DBG는 Debug, DEV는 Debug/Development에서 검사하는 기존 조건을 유지한다. 반드시 실행할 동작을 Assert 안에 넣지 않는다.
+- 비밀번호·토큰 등 민감정보는 로그에 남기지 않는다.
+- 주석은 계약·스레드·수명·구현 이유를 중심으로 작성한다.
+- 요청 API의 즉시 반환값은 접수 결과이며 비동기 델리게이트는 최종 처리 결과다.
+
+## UE 애셋 이름 — 확정
+
+- 2026-12-13 사용자 결정으로 임포트할 애셋 이름은 `{애셋 타입 접두사}_{대분류}_{소분류}` 형식을 사용한다. 각 항목은 밑줄로 구분한다.
+- 첫 항목은 파일 확장자가 아닌 UE 애셋 종류의 접두사다. 확정 예시는 Texture/Game/Logo → `T_Game_Logo`이며 `T_Game_Icon`도 같은 구조다.
+- 2026-12-13 추가 사용자 결정으로 Blueprint 자식 애셋은 `BP_{대분류}_{소분류}`로 명명한다. 예: `BP_Login_GameMode`.
+- C++ 클래스와 Blueprint 액터 애셋은 기능별 Core/Login 폴더 대신 역할별 `Game`·`Player`·`Character` 폴더로 분류한다. C++은 `JHGame/Source/JHGame`, Blueprint 액터는 `JHGame/Content/Blueprints` 아래에 둔다. GameMode는 Game, PlayerController는 Player, Character는 Character에 두며 Login 클래스도 역할에 따라 배치한다. 애셋 이름은 그대로 유지하고 UI 등 다른 애셋의 폴더 구조까지 자동 확정하지 않는다.
+- UI 위젯 애셋은 `WBP_{대분류}_{소분류}`로 명명한다. 예: `WBP_Login_Main`. 애셋 이름은 위 C++ 클래스·파일 이름 규칙과 구분한다.
+- 확정된 `T`·`BP`·`WBP` 외 타입의 접두사 표·추가 접미사는 아직 정하지 않았다. 이번 규칙 결정만으로 기존 애셋 이름을 일괄 변경하지 않는다.
+
+## UE UI 요소 변수 이름 — 확정
+
+- 2026-12-14 사용자 승인으로 UI 요소 변수는 `{요소 접두사}_{용도}`로 명명한다. 용도는 PascalCase이며 UMG 디자이너 변수명과 C++ `BindWidget` 멤버 이름은 동일하게 맞춘다.
+- 예: `Edt_Email`, `Edt_Password`, `Btn_Login`, `Txt_Status`. 이 규칙은 UI 요소 변수에 적용하며 일반 UE 변수·애셋 이름 규칙과 구분한다. 이번 규칙 승인만으로 기존 이름을 일괄 변경하지 않는다.
+
+| UI 요소 타입 | 변수 접두사 |
+|---|---|
+| TextBlock | Txt |
+| Button | Btn |
+| EditableTextBox | Edt |
+| Image | Img |
+| CheckBox | Chk |
+| ProgressBar | Prg |
+| Slider | Sld |
+| ScrollBox | Scr |
+| CanvasPanel | Canvas |
+| VerticalBox | VBox |
+| HorizontalBox | HBox |
+| Overlay | Overlay |
+| WidgetSwitcher | Switcher |
+| UserWidget | WBP |
+
 ## UE 나머지 코드 규약 제안 — 미확정
 
 이전 문서에서 채택 제안 또는 프로젝트 선택으로 제시한 항목이다. 전체 Epic 규약을 자동 의무화하지 않으며, 구현 시 사용하는 엔진의 기술적 제약은 별도로 확인한다.
 
-- 표현: `nullptr`, `override`, 적절한 `const` 사용을 제안한다. 이름·서식은 위 확정 규칙을 따른다.
-- include: 필요한 의존성을 직접 포함하고 `.cpp`의 대응 헤더를 먼저 둔다. 리플렉션 헤더의 `*.generated.h` 위치 등 UHT 제약을 준수한다. 불완전 타입으로 충분하면 전방 선언을 사용한다.
 - 모듈: 실제 필요한 의존성만 선언하고 Public/Private 및 런타임/에디터 경계를 구분한다. 모듈을 미리 잘게 나누지 않는다.
-- UObject 수명: 유지할 참조는 `UPROPERTY`와 `TObjectPtr`, 관찰 참조는 `TWeakObjectPtr`, 지연 로딩 에셋은 소프트 참조를 목적에 맞게 선택한다. UObject에 일반 C++의 소유권 도구나 `new/delete`를 적용하지 않는다.
-- 비동기: 콜백·타이머·델리게이트가 객체 수명을 넘기면 약한 참조·취소·해제 또는 명시적 수명 보장을 설계한다. 유효성 검사만으로 임의 스레드의 UObject 접근이 허용된다고 가정하지 않는다.
+- 지연 로딩 에셋에는 소프트 참조를 목적에 맞게 선택하는 것을 제안한다.
 - Blueprint: 확정된 C++·Blueprint 분담을 지키며 노출 범위를 필요한 만큼만 여는 것을 제안한다.
 - 네트워크: 공유 게임 상태는 서버가 최종 판단하고 클라이언트 요청을 검증한다. RPC 호출 방향·소유 연결·신뢰성 이유를 설명한다. 지속 상태와 일회성 이벤트를 구분하고 Reliable이나 전역 도착 순서를 무조건 가정하지 않는다.
-- 오류·로그: 정상적으로 발생할 수 있는 실패는 명시적으로 거부·반환·복구한다. 단정 매크로에 반드시 실행할 상태 변경을 넣지 않는다. 비밀번호·토큰·개인정보를 로그에 남기지 않는다.
-- 주석: 비자명한 계약·단위·수명·실행 역할과 구현 이유를 기록하고 코드 내용을 반복하는 주석은 늘리지 않는다.
+- 오류 복구·개인정보 로그 처리의 세부 정책은 별도 결정한다. 위 확정된 예상 실패 처리·민감정보 로그 금지 규칙은 유지한다.
 
 ## 별도 결정할 사항
 
