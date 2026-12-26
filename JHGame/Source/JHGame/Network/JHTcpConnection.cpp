@@ -3,6 +3,7 @@
 #include "HAL/RunnableThread.h"
 #include "IPAddress.h"
 #include "JHProtocol.h"
+#include "Misc/ScopeLock.h"
 #include "SocketSubsystem.h"
 #include "Sockets.h"
 
@@ -48,6 +49,7 @@ bool FJHTcpConnection::EnqueuePacket(const TArray<uint8>& InPacket)
 // 게임 스레드에서 송신 완료 또는 수신 이벤트를 하나 꺼낸다.
 bool FJHTcpConnection::DequeueEvent(FJHNetworkEvent& OutEvent)
 {
+	FScopeLock Lock(&IncomingMutex);
 	if (Incoming.Dequeue(OutEvent) == false)
 	{
 		return false;
@@ -57,9 +59,21 @@ bool FJHTcpConnection::DequeueEvent(FJHNetworkEvent& OutEvent)
 }
 
 // 게임 스레드가 아직 꺼내지 않은 이벤트가 있는지 확인한다.
-bool FJHTcpConnection::HasEvents() const
+bool FJHTcpConnection::HasEvents(double& OutEmptyTimeSeconds) const
 {
-	return Incoming.IsEmpty() == false;
+	FScopeLock Lock(&IncomingMutex);
+	if (Incoming.IsEmpty() == false)
+	{
+		return true;
+	}
+	OutEmptyTimeSeconds = FPlatformTime::Seconds();
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+	if (TestClock)
+	{
+		OutEmptyTimeSeconds = TestClock();
+	}
+#endif
+	return false;
 }
 
 // 워커가 소켓 정리까지 마쳤는지 확인한다.
@@ -78,11 +92,18 @@ EJHStatusCode FJHTcpConnection::GetTerminalStatus() const
 // 워커에서 이벤트 발생 시각을 기록하고 게임 스레드로 전달한다.
 bool FJHTcpConnection::PublishEvent(FJHNetworkEvent&& InEvent)
 {
+	FScopeLock Lock(&IncomingMutex);
 	if (IncomingCount.GetValue() >= MaxQueuedEvents)
 	{
 		return false;
 	}
 	InEvent.TimeSeconds = FPlatformTime::Seconds();
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+	if (TestClock)
+	{
+		InEvent.TimeSeconds = TestClock();
+	}
+#endif
 	IncomingCount.Increment();
 	if (Incoming.Enqueue(MoveTemp(InEvent)) == false)
 	{
@@ -118,6 +139,12 @@ bool FJHTcpConnection::Connect(FSocket& InSocket)
 	bool bValidAddress = false;
 	Address->SetIp(TEXT("127.0.0.1"), bValidAddress);
 	Address->SetPort(ServerPort);
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+	if (TestServerPort != 0)
+	{
+		Address->SetPort(TestServerPort);
+	}
+#endif
 	if (bValidAddress == false || InSocket.SetNonBlocking(true) == false || InSocket.Connect(*Address) == false)
 	{
 		return false;
