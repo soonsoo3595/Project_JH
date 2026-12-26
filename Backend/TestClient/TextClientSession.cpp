@@ -18,11 +18,11 @@ void TextClientSession::OnConnected()
 	LOG_INFO("텍스트 서버 연결 완료. 한 줄을 입력하면 전송합니다.");
 }
 
-void TextClientSession::OnRecvPacket(BYTE* buffer, int32 length)
+bool TextClientSession::ProcessRecvPacket(BYTE* buffer, int32 length)
 {
 	if (IsConnected() == false)
 	{
-		return;
+		return true;
 	}
 	const int32 headerSize = static_cast<int32>(sizeof(PacketHeader));
 	const BYTE* body = buffer + headerSize;
@@ -35,7 +35,7 @@ void TextClientSession::OnRecvPacket(BYTE* buffer, int32 length)
 		if (response.ParseFromArray(body, bodySize) && Protocol::TextResult_IsValid(response.result()))
 		{
 			LOG_INFO("TEXT_RESULT request_id=%llu result=%d", static_cast<unsigned long long>(response.request_id()), static_cast<int>(response.result()));
-			return;
+			return true;
 		}
 		break;
 	}
@@ -46,7 +46,7 @@ void TextClientSession::OnRecvPacket(BYTE* buffer, int32 length)
 		{
 			// 텍스트는 서버가 전달한 메시지를 수신했을 때만 표시한다.
 			LOG_INFO("TEXT_BROADCAST sender_session_id=%llu text=%s", static_cast<unsigned long long>(broadcast.sender_session_id()), broadcast.text().c_str());
-			return;
+			return true;
 		}
 		break;
 	}
@@ -54,5 +54,5 @@ void TextClientSession::OnRecvPacket(BYTE* buffer, int32 length)
 		break;
 	}
 	LOG_ERROR("잘못된 텍스트 응답 패킷");
-	(void)Disconnect();
+	return false;
 }
