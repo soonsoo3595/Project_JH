@@ -1,5 +1,4 @@
 ﻿#include "Network/JHNetworkSubsystem.h"
-#include "HAL/PlatformTime.h"
 #include "JHProtocol.h"
 #include "Network/JHTcpConnection.h"
 #include "SocketSubsystem.h"
@@ -150,7 +149,8 @@ bool UJHNetworkSubsystem::TickNetwork(float InDeltaTime)
 	{
 		return false;
 	}
-	if (Connection->IsFinished() && Connection->HasEvents() == false)
+	double EmptyQueueTimeSeconds = 0.0;
+	if (Connection->IsFinished() && Connection->HasEvents(EmptyQueueTimeSeconds) == false)
 	{
 		const EJHStatusCode Status = Connection->GetTerminalStatus();
 		const FJHPacketSent SendCallback = Completion;
@@ -169,9 +169,16 @@ bool UJHNetworkSubsystem::TickNetwork(float InDeltaTime)
 		}
 		return false;
 	}
-	if (Connection->HasEvents() == false)
+	if (Connection->HasEvents(EmptyQueueTimeSeconds) == false)
 	{
-		CheckResponseTimeout(FPlatformTime::Seconds());
+		// 빈 큐 확인 뒤 게시된 이벤트보다 늦은 현재 시각으로 만료시키지 않는다.
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+		if (TestAfterEmptyQueueSnapshot)
+		{
+			TestAfterEmptyQueueSnapshot(EmptyQueueTimeSeconds);
+		}
+#endif
+		CheckResponseTimeout(EmptyQueueTimeSeconds);
 	}
 	return Connection.IsValid();
 }

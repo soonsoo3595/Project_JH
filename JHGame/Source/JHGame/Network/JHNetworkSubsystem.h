@@ -78,6 +78,12 @@ private:
 	void ResetRequest();
 	void ShutdownConnection();
 
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+	friend struct FJHF2TestAccess;
+	// 빈 큐 시각을 확보한 뒤 잠금 밖에서 게임 스레드만 지연하는 검사 지점이다.
+	TFunction<void(double)> TestAfterEmptyQueueSnapshot;
+#endif
+
 private:
 	TUniquePtr<FJHTcpConnection> Connection;	// 소켓 송수신을 담당하는 연결 객체
 	FTSTicker::FDelegateHandle TickerHandle;	// TickNetwork 등록을 해제할 때 쓰는 핸들
