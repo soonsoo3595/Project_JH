@@ -7,6 +7,7 @@ IocpEvent::IocpEvent(IocpEventType type) : _type(type)
 
 void IocpEvent::Init()
 {
+	CORE_ASSERT(_isSubmitted == false);
 	// 내부 값들은 운영체제가 사용하는 값
 	OVERLAPPED::hEvent = 0;
 	OVERLAPPED::Internal = 0;

@@ -61,8 +61,8 @@ StatusCode IocpCore::Dispatch(uint32 timeoutMs) const
 	OVERLAPPED* overlapped = nullptr;
 
 	// GetQueuedCompletionStatus가 FALSE를 반환한다고 아무런 이벤트가 없다는 의미는 아니다. 실패한 I/O의 완료일 수 있다.
-	const BOOL succeeded = ::GetQueuedCompletionStatus(_handle, OUT &numOfBytes, OUT &key,
-		OUT &overlapped, timeoutMs);
+	const BOOL succeeded =
+		::GetQueuedCompletionStatus(_handle, OUT & numOfBytes, OUT & key, OUT & overlapped, timeoutMs);
 	const DWORD error = succeeded != FALSE ? ERROR_SUCCESS : ::GetLastError();
 
 	if (overlapped == nullptr)
@@ -85,7 +85,11 @@ StatusCode IocpCore::Dispatch(uint32 timeoutMs) const
 
 	// 지역 참조로 콜백 동안 수명을 보장한다. 콜백은 새 I/O의 소유자를 다시 설정할 수 있다.
 	iocpEvent->SetOwner(nullptr);
+	_dispatchCount.fetch_add(1);
+	iocpObject->BeginDispatch(iocpEvent);
 	iocpObject->Dispatch(iocpEvent, numOfBytes, error);
+	iocpObject->EndDispatch(iocpEvent);
+	_dispatchCount.fetch_sub(1);
 	return succeeded != FALSE ? StatusCode::SC_SUCCESS : StatusCode::SC_IOCP_IO_FAILED;
 }
 

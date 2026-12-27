@@ -34,10 +34,20 @@ public:
 
 	// I/O 요청 전에 설정하고, 즉시 실패해 완료가 오지 않는 경우 호출자가 해제한다.
 	void			SetOwner(IocpObjectRef owner)			{ _owner = owner; }
+	// Session의 상태 잠금 아래에서만 읽고 쓴다. 완료 처리 종료까지 제출 상태를 유지한다.
+	bool IsSubmitted() const noexcept
+	{
+		return _isSubmitted;
+	}
+	void SetSubmitted(bool submitted) noexcept
+	{
+		_isSubmitted = submitted;
+	}
 
 private:
 	IocpEventType	_type;
 	IocpObjectRef	_owner;
+	bool _isSubmitted = false;
 };
 
 class ConnectEvent : public IocpEvent
@@ -58,6 +68,7 @@ public:
 	AcceptEvent() : IocpEvent(IocpEventType::Accept) {}
 
 	SessionRef session;
+	bool tracksSession = false;
 };
 
 class RecvEvent : public IocpEvent
