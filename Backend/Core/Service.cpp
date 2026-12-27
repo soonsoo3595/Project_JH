@@ -29,6 +29,7 @@ StatusCode Service::Start()
 		return StatusCode::SC_SERVICE_INVALID_SESSION_FACTORY;
 	}
 
+	_state.store(ServiceState::Starting);
 	return StatusCode::SC_SUCCESS;
 }
 
@@ -92,22 +93,31 @@ StatusCode Service::CreateSession(OUT SessionRef& session)
 		return StatusCode::SC_SERVICE_INVALID_SESSION_FACTORY;
 	}
 
+	_creatingSessions.fetch_add(1);
 	SessionRef createdSession = _sessionFactory();
 	if (createdSession == nullptr)
 	{
+		_creatingSessions.fetch_sub(1);
 		return StatusCode::SC_SERVICE_SESSION_CREATE_FAILED;
 	}
 
 	createdSession->SetService(shared_from_this());
+	{
+		WRITE_LOCK;
+		_ownedSessions.emplace(createdSession->GetSessionId(), createdSession);
+	}
+	_creatingSessions.fetch_sub(1);
 	const StatusCode initResult = createdSession->Init();
 	if (initResult != StatusCode::SC_SUCCESS)
 	{
+		(void)createdSession->RequestClose();
 		return initResult;
 	}
 
 	const StatusCode result = Register(createdSession);
 	if (result != StatusCode::SC_SUCCESS)
 	{
+		(void)createdSession->RequestClose();
 		return result;
 	}
 
@@ -166,6 +176,43 @@ StatusCode Service::RemoveSession(SessionRef session)
 	return StatusCode::SC_SUCCESS;
 }
 
+void Service::ReleaseSession(SessionRef session)
+{
+	WRITE_LOCK;
+	if (_ownedSessions.erase(session->GetSessionId()) != 0)
+	{
+		++_releasedSessions;
+	}
+}
+
+ServiceLifetime Service::GetLifetime()
+{
+	ServiceLifetime result;
+	Vector<SessionRef> sessions;
+	{
+		READ_LOCK;
+		result.state = _state.load();
+		result.creating = _creatingSessions.load();
+		result.ownedSessions = static_cast<int32>(_ownedSessions.size());
+		result.activeSessions = static_cast<int32>(_sessions.size());
+		result.releasedSessions = _releasedSessions;
+		for (const auto& entry : _ownedSessions)
+		{
+			sessions.push_back(entry.second);
+		}
+	}
+	// 진단 스냅샷이다. 서비스 잠금 아래 세션 잠금을 획득하지 않는다.
+	for (SessionRef session : sessions)
+	{
+		const SessionLifetime lifetime = session->GetLifetime();
+		result.pendingIo += lifetime.pendingIo;
+		result.submitting += lifetime.submitting;
+		result.callbacks += lifetime.callbacks;
+	}
+	result.dispatching = _iocpCore != nullptr ? _iocpCore->GetDispatchCount() : 0;
+	return result;
+}
+
 ServerService::ServerService(NetAddress targetAddress, SessionFactory factory, int32 maxSessionCount)
 	: Service(ServiceType::Server, targetAddress, factory, maxSessionCount)
 {
@@ -184,12 +231,14 @@ StatusCode ServerService::Start()
 	const StatusCode listenerResult = _listener->Start(static_pointer_cast<ServerService>(shared_from_this()));
 	if (listenerResult != StatusCode::SC_SUCCESS)
 	{
+		_state.store(ServiceState::Faulted);
 		(void)Stop();
 		_listener.reset();		// 리스너를 시작하지 못했으므로 처리 못한 I/O가 없으니 즉시 해제한다.
 
 		return listenerResult;
 	}
 
+	_state.store(ServiceState::Running);
 	return StatusCode::SC_SUCCESS;
 }
 
@@ -232,15 +281,18 @@ StatusCode ClientService::Start()
 		const StatusCode createResult = CreateSession(session);
 		if (createResult != StatusCode::SC_SUCCESS)
 		{
+			_state.store(ServiceState::Faulted);
 			return createResult;
 		}
 
 		const StatusCode connectResult = session->Connect();
 		if (connectResult != StatusCode::SC_SUCCESS)
 		{
+			_state.store(ServiceState::Faulted);
 			return connectResult;
 		}
 	}
 
+	_state.store(ServiceState::Running);
 	return StatusCode::SC_SUCCESS;
 }

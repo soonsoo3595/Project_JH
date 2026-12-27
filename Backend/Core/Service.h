@@ -18,8 +18,34 @@ enum class ServiceType : uint8
 
 using SessionFactory = std::function<SessionRef(void)>;
 
+enum class ServiceState : uint8
+{
+	Created,
+	Starting,
+	Running,
+	Stopping,
+	Draining,
+	Stopped,
+	Faulted
+};
+
+struct ServiceLifetime
+{
+	ServiceState state = ServiceState::Created;
+	int32 creating = 0;
+	int32 ownedSessions = 0;
+	int32 activeSessions = 0;
+	int32 pendingIo = 0;
+	int32 submitting = 0;
+	int32 callbacks = 0;
+	int32 dispatching = 0;
+	uint64 releasedSessions = 0;
+};
+
 class Service : public std::enable_shared_from_this<Service>
 {
+	friend class Session;
+
 public:
 	Service(ServiceType type, NetAddress address, SessionFactory factory, int32 maxSessionCount = 1);
 	virtual ~Service() = default;
@@ -42,6 +68,8 @@ public:
 	StatusCode			CreateSession(OUT SessionRef& session);
 	StatusCode			AddSession(SessionRef session);
 	StatusCode			RemoveSession(SessionRef session);
+	// 잠금 간 값을 모은 진단 스냅샷이며 종료 장벽을 대신하지 않는다.
+	ServiceLifetime GetLifetime();
 
 public:
 	ServiceType			GetType() const noexcept			{ return _type; }
@@ -57,7 +85,15 @@ protected:
 protected:
 	SessionFactory					_sessionFactory;
 	HashMap<uint64, SessionRef>		_sessions;
+	HashMap<uint64, SessionRef> _ownedSessions;
+	Atomic<int32> _creatingSessions{0};
+	uint64 _releasedSessions = 0;
+	Atomic<ServiceState> _state{ServiceState::Created};
 	int32							_maxSessionCount = 0;
+
+private:
+	// 준비 중부터 최종화 완료까지 보유한다. 최종화 주체만 전체 소유를 반납한다.
+	void ReleaseSession(SessionRef session);
 };
 
 class ServerService : public Service

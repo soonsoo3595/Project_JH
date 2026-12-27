@@ -12,6 +12,9 @@ public:
 	virtual ~IocpObject() = default;
 	virtual HANDLE GetHandle() = 0;
 	virtual void Dispatch(class IocpEvent* iocpEvent, DWORD numOfBytes = 0, DWORD error = ERROR_SUCCESS) = 0;
+	// 완료 콜백 전체와 재등록 사이의 수명 경계다. 일반 객체는 별도 처리가 없다.
+	virtual void BeginDispatch(class IocpEvent*) {}
+	virtual void EndDispatch(class IocpEvent*) {}
 };
 
 class IocpCore final
@@ -29,6 +32,10 @@ public:
 
 	StatusCode Register(IocpObjectRef iocpObject) const;
 	StatusCode Dispatch(uint32 timeoutMs = INFINITE) const;
+	int32 GetDispatchCount() const noexcept
+	{
+		return _dispatchCount.load();
+	}
 
 private:
 	StatusCode Init(uint32 concurrentThreadCount = 0);
@@ -36,4 +43,5 @@ private:
 
 private:
 	HANDLE _handle = INVALID_HANDLE_VALUE;
+	mutable Atomic<int32> _dispatchCount{0};
 };

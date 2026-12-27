@@ -17,16 +17,22 @@ Session::Session() : _recvBuffer(BUFFER_SIZE)
 
 Session::~Session()
 {
-	const StatusCode result = CloseSocket();
+	CORE_ASSERT(_lifetime.pendingIo == 0 && _lifetime.submitting == 0);
+	CORE_ASSERT(_lifetime.dispatching == 0 && _lifetime.callbacks == 0);
+	const StatusCode result = SocketUtils::CloseSocket(_socket);
 	if (result != StatusCode::SC_SUCCESS)
 	{
-		const int nativeError = ::WSAGetLastError();
-		LOG_ERROR("세션 소켓 해제 실패: %s (Winsock 오류: %d)", GetStatusMessage(result), nativeError);
+		LOG_ERROR("세션 소멸 중 소켓 해제 실패: %s", GetStatusMessage(result));
 	}
 }
 
 StatusCode Session::Init()
 {
+	WRITE_LOCK;
+	if (_state.load() != SessionState::Created)
+	{
+		return StatusCode::SC_NET_INVALID_ARGUMENT;
+	}
 	std::shared_ptr<Service> servicePtr = GetService();
 	if (servicePtr == nullptr)
 	{
@@ -54,72 +60,289 @@ StatusCode Session::Init()
 		}
 	}
 
+	_state.store(SessionState::Prepared);
 	return StatusCode::SC_SUCCESS;
 }
 
-StatusCode Session::CloseSocket()
+SessionLifetime Session::GetLifetime()
+{
+	READ_LOCK;
+	SessionLifetime result = _lifetime;
+	result.state = _state.load();
+	return result;
+}
+
+void Session::BeginSubmission(IocpEvent& event)
+{
+	CORE_ASSERT(event.IsSubmitted() == false);
+	event.Init();
+	event.SetOwner(shared_from_this());
+	event.SetSubmitted(true);
+	++_lifetime.pendingIo;
+	++_lifetime.submitting;
+}
+
+void Session::EndSubmission(IocpEvent& event, bool submitted)
+{
+	CORE_ASSERT(_lifetime.submitting > 0);
+	--_lifetime.submitting;
+	if (submitted == false)
+	{
+		CORE_ASSERT(event.IsSubmitted() && _lifetime.pendingIo > 0);
+		event.SetSubmitted(false);
+		event.SetOwner(nullptr);
+		--_lifetime.pendingIo;
+	}
+}
+
+void Session::BeginDispatch(IocpEvent* event)
 {
 	WRITE_LOCK;
+	CORE_ASSERT(event != nullptr && event->IsSubmitted());
+	CORE_ASSERT(_lifetime.pendingIo > 0);
+	++_lifetime.dispatching;
+}
+
+void Session::EndDispatch(IocpEvent* event)
+{
+	bool recv = false;
+	bool send = false;
+	{
+		WRITE_LOCK;
+		CORE_ASSERT(event->IsSubmitted() && _lifetime.pendingIo > 0 && _lifetime.dispatching > 0);
+		event->SetSubmitted(false);
+		--_lifetime.pendingIo;
+		--_lifetime.dispatching;
+		recv = _restartRecv && (event == &_recvEvent || event == &_connectEvent);
+		if (recv)
+		{
+			_restartRecv = false;
+		}
+		send = event == &_sendEvent;
+	}
+	// 파생 클래스의 Dispatch까지 반환한 뒤 같은 이벤트를 재사용한다.
+	if (recv)
+	{
+		(void)RegisterRecv();
+	}
+	if (send)
+	{
+		(void)RegisterSend();
+	}
+	TryFinalizeClose();
+}
+
+bool Session::BeginCallback()
+	{
+	WRITE_LOCK;
+	if (IsConnected() == false)
+			{
+		return false;
+			}
+	++_lifetime.callbacks;
+	return true;
+}
+
+void Session::EndCallback()
+			{
+				{
+		WRITE_LOCK;
+		CORE_ASSERT(_lifetime.callbacks > 0);
+		--_lifetime.callbacks;
+				}
+	TryFinalizeClose();
+			}
+
+void Session::BeginAcceptIo()
+			{
+	WRITE_LOCK;
+	CORE_ASSERT(_state.load() == SessionState::Prepared);
+	_state.store(SessionState::AcceptPending);
+	++_lifetime.pendingIo;
+}
+
+void Session::EndAcceptIo()
+				{
+	{
+		WRITE_LOCK;
+		CORE_ASSERT(_lifetime.pendingIo > 0);
+		--_lifetime.pendingIo;
+				}
+	TryFinalizeClose();
+}
+
+StatusCode Session::CloseSocketLocked()
+				{
+	if (_socket == INVALID_SOCKET)
+	{
+		return StatusCode::SC_SUCCESS;
+	}
+	++_lifetime.closeAttempts;
+	StatusCode result = CloseTransport();
+	if (result != StatusCode::SC_SUCCESS)
+	{
+		const int32 error = ::WSAGetLastError();
+		if (_lifetime.firstCloseError == 0)
+		{
+			_lifetime.firstCloseError = error;
+		}
+		_lifetime.lastCloseError = error;
+		// 마지막 완료나 준비 실패에도 후속 호출 없이 같은 종료 권한으로 한 번만 재시도한다.
+		if (_closeRetryUsed == false)
+		{
+			_closeRetryUsed = true;
+			++_lifetime.closeAttempts;
+			result = CloseTransport();
+			if (result != StatusCode::SC_SUCCESS)
+			{
+				_lifetime.lastCloseError = ::WSAGetLastError();
+			}
+		}
+	}
+	if (result == StatusCode::SC_SUCCESS)
+	{
+		++_lifetime.closeSuccesses;
+	}
+	return result;
+}
+
+StatusCode Session::CloseTransport()
+{
 	return SocketUtils::CloseSocket(_socket);
+}
+
+StatusCode Session::BeginClose(bool disconnect)
+{
+	SessionRef keepAlive = std::static_pointer_cast<Session>(shared_from_this());
+	StatusCode result = StatusCode::SC_SUCCESS;
+	{
+					WRITE_LOCK;
+		if (_state.load() == SessionState::Closed)
+		{
+			return result;
+		}
+		if (_state.load() != SessionState::Closing)
+		{
+			const bool wasConnected = IsConnected();
+			_state.store(SessionState::Closing);
+			++_lifetime.closeTransitions;
+			Queue<SendBufferRef> empty;
+			_sendQueue.swap(empty);
+			if (disconnect && wasConnected)
+			{
+				result = RegisterDisconnect();
+				if (result == StatusCode::SC_SUCCESS)
+				{
+					return result;
+				}
+				// 즉시 실패해도 Closing의 종료 소유권을 풀지 않는다.
+			}
+		}
+		else if (disconnect && _disconnectEvent.IsSubmitted())
+		{
+			return StatusCode::SC_NET_DISCONNECT_IN_PROGRESS;
+		}
+		result = CloseSocketLocked();
+	}
+	TryFinalizeClose();
+	return result;
+}
+
+StatusCode Session::RequestClose()
+{
+	return BeginClose(false);
+}
+StatusCode Session::CloseSocket()
+{
+	return RequestClose();
+}
+
+void Session::TryFinalizeClose()
+{
+	SessionRef keepAlive = std::static_pointer_cast<Session>(shared_from_this());
+	bool notify = false;
+	{
+		WRITE_LOCK;
+		if (_state.load() != SessionState::Closing || _finalizing || _socket != INVALID_SOCKET ||
+			_lifetime.pendingIo != 0 || _lifetime.submitting != 0 || _lifetime.dispatching != 0 ||
+			_lifetime.callbacks != 0)
+		{
+			return;
+		}
+		_finalizing = true;
+		notify = _connectedCallbackStarted;
+					_sendEvent.sendBuffers.clear();
+					_sendEvent.sendOffset = 0;
+					_isSending.store(false);
+		if (notify)
+		{
+			++_lifetime.callbacks;
+				}
+	}
+	if (notify)
+	{
+		OnDisconnected();
+	}
+	{
+		WRITE_LOCK;
+		if (notify)
+		{
+			--_lifetime.callbacks;
+		}
+		_state.store(SessionState::Closed);
+		++_lifetime.finalizations;
+	}
+	std::shared_ptr<Service> service = GetService();
+	if (service != nullptr)
+	{
+		if (notify)
+		{
+			(void)service->RemoveSession(keepAlive);
+		}
+		service->ReleaseSession(keepAlive);
+	}
 }
 
 void Session::Dispatch(IocpEvent* iocpEvent, DWORD numOfBytes, DWORD error)
 {
 	CORE_ASSERT(iocpEvent != nullptr);
-
-	StatusCode result = StatusCode::SC_SUCCESS;
-	switch(iocpEvent->GetEventType())
+	const IocpEventType type = iocpEvent->GetEventType();
+	if (type == IocpEventType::Disconnect)
 	{
-		case IocpEventType::Connect:
-			if (error != ERROR_SUCCESS)
-			{
-				LOG_ERROR("세션 연결 실패: Windows 오류=%lu", error);
-				_isConnecting.store(false);
+		(void)RequestClose();
 				return;
 			}
-			result = ProcessConnect();
+	if (error != ERROR_SUCCESS)
+	{
+		if (type == IocpEventType::Connect)
+		{
+			(void)RequestClose();
+		}
+		else
+		{
+			HandleError();
+		}
+		return;
+	}
+	if (_state.load() == SessionState::Closing || _state.load() == SessionState::Closed)
+	{
+		return;
+	}
+	StatusCode result = StatusCode::SC_SUCCESS;
+	switch (type)
+	{
+	case IocpEventType::Connect:
+		result = ProcessConnect();
 			break;
-
-		case IocpEventType::Disconnect:
-			if (error != ERROR_SUCCESS)
-			{
-				LOG_ERROR("세션 연결 해제 실패: Windows 오류=%lu", error);
-				const StatusCode closeResult = CloseSocket();
-				if (closeResult != StatusCode::SC_SUCCESS)
-				{
-					const int nativeError = ::WSAGetLastError();
-					LOG_ERROR("연결 종료 실패 후 소켓 해제 실패: %s (Winsock 오류: %d)", GetStatusMessage(closeResult), nativeError);
-				}
-			}
-			result = ProcessDisconnect();
-			break;
-
-		case IocpEventType::Recv:
-		case IocpEventType::Send:
-			if (error != ERROR_SUCCESS)
-			{
-				if (error != ERROR_OPERATION_ABORTED)
-				{
-					LOG_ERROR("세션 송수신 완료 실패: Windows 오류=%lu", error);
-				}
-				HandleError();
-				if (iocpEvent->GetEventType() == IocpEventType::Send)
-				{
-					WRITE_LOCK;
-					_sendEvent.sendBuffers.clear();
-					_sendEvent.sendOffset = 0;
-					_isSending.store(false);
-				}
-				return;
-			}
-			result = iocpEvent->GetEventType() == IocpEventType::Recv
-				? ProcessRecv(static_cast<int32>(numOfBytes)) : ProcessSend(static_cast<int32>(numOfBytes));
-			break;
-
+	case IocpEventType::Recv:
+		result = ProcessRecv(static_cast<int32>(numOfBytes));
+		break;
+	case IocpEventType::Send:
+		result = ProcessSend(static_cast<int32>(numOfBytes));
+		break;
 		default:
 			break;
 	}
-
 	if (result != StatusCode::SC_SUCCESS)
 	{
 		LOG_ERROR("세션 이벤트 처리 실패: %s", GetStatusMessage(result));
@@ -133,75 +356,64 @@ StatusCode Session::Connect()
 
 StatusCode Session::Disconnect()
 {
-	WRITE_LOCK;
-	return RegisterDisconnect();
+	return BeginClose(true);
 }
 
 StatusCode Session::RegisterConnect()
 {
-	if (GetService()->GetType() != ServiceType::Client)
+	StatusCode result = StatusCode::SC_SUCCESS;
 	{
+		WRITE_LOCK;
+		std::shared_ptr<Service> service = GetService();
+		if (service == nullptr)
+		{
+			return StatusCode::SC_SERVICE_NOT_FOUND;
+		}
+		if (service->GetType() != ServiceType::Client)
+		{
 		return StatusCode::SC_SERVICE_INVALID_TYPE;
 	}
-
 	if (IsConnected())
 	{
 		return StatusCode::SC_NET_ALREADY_CONNECTED;
 	}
-
-	if(_isConnecting.exchange(true) == true)
+		if (_state.load() == SessionState::ConnectPending)
 	{
 		return StatusCode::SC_NET_CONNECT_IN_PROGRESS;
 	}
-
-	_connectEvent.Init();
-	_connectEvent.SetOwner(shared_from_this());
-
-	DWORD numOfBytes = 0;
-	SOCKADDR_IN sockAddr = GetService()->GetAddress().GetSockAddr();
-	if (false == SocketUtils::ConnectEx(_socket, reinterpret_cast<SOCKADDR*>(&sockAddr), sizeof(sockAddr), nullptr, 0, &numOfBytes, &_connectEvent))
-	{
-		int32 errorCode = ::WSAGetLastError();
-		if (errorCode != WSA_IO_PENDING)
-		{
-			_connectEvent.SetOwner(nullptr); // RELEASE_REF
-			_isConnecting.store(false);
-			return StatusCode::SC_NET_CONNECT_FAILED;
-		}
-	}
-		
-	return StatusCode::SC_SUCCESS;
-}
-
-StatusCode Session::RegisterDisconnect()
-{
-	if (IsConnected() == false)
+		if (_state.load() != SessionState::Prepared)
 	{
 		return StatusCode::SC_NET_NOT_CONNECTED;
 	}
-
-	if (_isDisconnecting.exchange(true) == true)
+		_state.store(SessionState::ConnectPending);
+		BeginSubmission(_connectEvent);
+		DWORD bytes = 0;
+		SOCKADDR_IN address = service->GetAddress().GetSockAddr();
+		const BOOL started = SocketUtils::ConnectEx(_socket, reinterpret_cast<SOCKADDR*>(&address), sizeof(address),
+													nullptr, 0, &bytes, &_connectEvent);
+		const bool submitted = started != FALSE || ::WSAGetLastError() == WSA_IO_PENDING;
+		EndSubmission(_connectEvent, submitted);
+		if (submitted == false)
 	{
-		return StatusCode::SC_NET_DISCONNECT_IN_PROGRESS;
+			result = StatusCode::SC_NET_CONNECT_FAILED;
 	}
-
-	_disconnectEvent.Init();
-	_disconnectEvent.SetOwner(shared_from_this());
-
-	// 세션을 종료할 때, 소켓을 재사용할 수 있도록 TF_REUSE_SOCKET 플래그를 설정한다.
-	// Disconnect는 서버로 전달되는 것이 아니라, 로컬 소켓을 종료하는 것이므로, 서버가 연결 해제 이벤트를 받지 못한다.
-	if (false == SocketUtils::DisconnectEx(_socket, &_disconnectEvent, TF_REUSE_SOCKET, 0))
-	{
-		int32 errorCode = ::WSAGetLastError();
-		if (errorCode != WSA_IO_PENDING)
+	}
+	if (result != StatusCode::SC_SUCCESS)
 		{
-			_disconnectEvent.SetOwner(nullptr); // RELEASE_REF
-			_isDisconnecting.store(false);
-			return StatusCode::SC_NET_DISCONNECT_FAILED;
+		(void)RequestClose();
 		}
+	return result;
 	}
 
-	return StatusCode::SC_SUCCESS;
+StatusCode Session::RegisterDisconnect()
+{
+	CORE_ASSERT(_state.load() == SessionState::Closing);
+	++_lifetime.disconnectRequests;
+	BeginSubmission(_disconnectEvent);
+	const BOOL started = SocketUtils::DisconnectEx(_socket, &_disconnectEvent, TF_REUSE_SOCKET, 0);
+	const bool submitted = started != FALSE || ::WSAGetLastError() == WSA_IO_PENDING;
+	EndSubmission(_disconnectEvent, submitted);
+	return submitted ? StatusCode::SC_SUCCESS : StatusCode::SC_NET_DISCONNECT_FAILED;
 }
 
 StatusCode Session::RegisterRecv()
@@ -209,7 +421,7 @@ StatusCode Session::RegisterRecv()
 	StatusCode result = StatusCode::SC_SUCCESS;
 	{
 		WRITE_LOCK;
-		if (IsConnected() == false || _isDisconnecting.load())
+		if (IsConnected() == false)
 		{
 			return StatusCode::SC_NET_NOT_CONNECTED;
 		}
@@ -219,19 +431,22 @@ StatusCode Session::RegisterRecv()
 		}
 		else
 		{
-			_recvEvent.Init();
-			_recvEvent.SetOwner(shared_from_this());
+			BeginSubmission(_recvEvent);
 			WSABUF buffer{};
 			buffer.buf = reinterpret_cast<char*>(_recvBuffer.GetWritePos());
 			buffer.len = static_cast<ULONG>(_recvBuffer.GetFreeSize());
 			DWORD flags = 0;
-			if (::WSARecv(_socket, &buffer, 1, nullptr, &flags, &_recvEvent, nullptr) == SOCKET_ERROR
-				&& ::WSAGetLastError() != WSA_IO_PENDING)
+			if (::WSARecv(_socket, &buffer, 1, nullptr, &flags, &_recvEvent, nullptr) == SOCKET_ERROR &&
+				::WSAGetLastError() != WSA_IO_PENDING)
 			{
-				_recvEvent.SetOwner(nullptr);
+				EndSubmission(_recvEvent, false);
 				result = StatusCode::SC_NET_RECV_FAILED;
 			}
+			else
+			{
+				EndSubmission(_recvEvent, true);
 		}
+	}
 	}
 	if (result != StatusCode::SC_SUCCESS)
 	{
@@ -245,8 +460,9 @@ StatusCode Session::RegisterSend()
 	StatusCode result = StatusCode::SC_SUCCESS;
 	{
 		WRITE_LOCK;
-		if (IsConnected() == false || _isDisconnecting.load())
+		if (IsConnected() == false)
 		{
+			CORE_ASSERT(_sendEvent.IsSubmitted() == false);
 			_sendEvent.sendBuffers.clear();
 			_sendEvent.sendOffset = 0;
 			_isSending.store(false);
@@ -275,7 +491,7 @@ StatusCode Session::RegisterSend()
 			return StatusCode::SC_SUCCESS;
 		}
 
-		_sendEvent.Init();
+		BeginSubmission(_sendEvent);
 		Vector<WSABUF> wsaBuffers;
 		wsaBuffers.reserve(_sendEvent.sendBuffers.size());
 		for (std::size_t index = 0; index < _sendEvent.sendBuffers.size(); ++index)
@@ -288,14 +504,18 @@ StatusCode Session::RegisterSend()
 			nativeBuffer.len = static_cast<ULONG>(buffer->GetDataSize() - offset);
 			wsaBuffers.push_back(nativeBuffer);
 		}
-		_sendEvent.SetOwner(shared_from_this());
-		if (::WSASend(_socket, wsaBuffers.data(), static_cast<DWORD>(wsaBuffers.size()),
-			nullptr, 0, &_sendEvent, nullptr) == SOCKET_ERROR && ::WSAGetLastError() != WSA_IO_PENDING)
+		if (::WSASend(_socket, wsaBuffers.data(), static_cast<DWORD>(wsaBuffers.size()), nullptr, 0, &_sendEvent,
+					  nullptr) == SOCKET_ERROR &&
+			::WSAGetLastError() != WSA_IO_PENDING)
 		{
-			_sendEvent.SetOwner(nullptr);
+			EndSubmission(_sendEvent, false);
 			_sendEvent.sendBuffers.clear();
 			_sendEvent.sendOffset = 0;
 			result = StatusCode::SC_NET_SEND_FAILED;
+		}
+		else
+		{
+			EndSubmission(_sendEvent, true);
 		}
 		// 성공·Pending이면 다른 워커가 이미 완료를 처리할 수 있으므로 이벤트를 다시 읽지 않는다.
 	}
@@ -310,56 +530,72 @@ StatusCode Session::RegisterSend()
 
 StatusCode Session::ProcessConnect()
 {
-	std::shared_ptr<Service> servicePtr = GetService();
-	if (servicePtr == nullptr)
+	std::shared_ptr<Service> service = GetService();
+	if (service == nullptr)
 	{
+		(void)RequestClose();
 		return StatusCode::SC_SERVICE_NOT_FOUND;
 	}
-
-	const StatusCode result = servicePtr->AddSession(static_pointer_cast<Session>(shared_from_this()));
-	if (result != StatusCode::SC_SUCCESS)
-	{
-		(void)CloseSocket();
-		return result;
-	}
-
-	_isConnected.store(true);
-	_isConnecting.store(false);
-
-	OnConnected();
-	return IsConnected() && _isDisconnecting.load() == false ? RegisterRecv() : StatusCode::SC_SUCCESS;
-}
-
-StatusCode Session::ProcessDisconnect()
-{
-	_isConnected.store(false);
-	_isDisconnecting.store(false);
 	{
 		WRITE_LOCK;
-		Queue<SendBufferRef> empty;
-		_sendQueue.swap(empty);
+		if (_state.load() == SessionState::Closing || _state.load() == SessionState::Closed)
+		{
+			return StatusCode::SC_SUCCESS;
 	}
-
-	std::shared_ptr<Service> servicePtr = GetService();
-	if (servicePtr == nullptr)
+		if (_state.load() != SessionState::AcceptPending && _state.load() != SessionState::ConnectPending)
+		{
+			return StatusCode::SC_NET_NOT_CONNECTED;
+		}
+		_state.store(SessionState::Activating);
+		++_lifetime.callbacks; // 등록과 OnConnected 전체를 최종화로부터 보호한다.
+}
+	// F3 공개 순서 변경은 별도다. 기존 순서를 유지하며 종료 경합만 회수한다.
+	const StatusCode result = service->AddSession(std::static_pointer_cast<Session>(shared_from_this()));
+	bool connected = false;
 	{
-		return StatusCode::SC_SERVICE_NOT_FOUND;
+		WRITE_LOCK;
+		if (result == StatusCode::SC_SUCCESS && _state.load() == SessionState::Activating)
+		{
+			_state.store(SessionState::Active);
+			_connectedCallbackStarted = true;
+			connected = true;
 	}
-
-	OnDisconnected();
-
-	const StatusCode result = servicePtr->RemoveSession(static_pointer_cast<Session>(shared_from_this()));
+	}
+	if (connected)
+	{
+		OnConnected();
+	}
+	else if (result == StatusCode::SC_SUCCESS)
+	{
+		(void)service->RemoveSession(std::static_pointer_cast<Session>(shared_from_this()));
+	}
 	if (result != StatusCode::SC_SUCCESS)
 	{
-		(void)CloseSocket();
+		(void)RequestClose();
 	}
-
+	EndCallback();
+	if (connected)
+	{
+		bool deferred = false;
+		{
+			WRITE_LOCK;
+			deferred = _connectEvent.IsSubmitted();
+			if (deferred)
+			{
+				_restartRecv = true;
+			}
+		}
+		if (deferred == false)
+		{
+			return RegisterRecv();
+		}
+	}
 	return result;
 }
 
 StatusCode Session::ProcessRecv(int32 numOfBytes)
 {
-	if (IsConnected() == false || _isDisconnecting.load())
+	if (IsConnected() == false)
 	{
 		return StatusCode::SC_SUCCESS;
 	}
@@ -372,7 +608,12 @@ StatusCode Session::ProcessRecv(int32 numOfBytes)
 	if (result == StatusCode::SC_SUCCESS)
 	{
 		const int32 dataSize = _recvBuffer.GetDataSize();
+		if (BeginCallback() == false)
+		{
+			return StatusCode::SC_SUCCESS;
+		}
 		const int32 processLength = OnRecv(_recvBuffer.GetReadPos(), dataSize);
+		EndCallback();
 		result = _recvBuffer.OnRead(processLength);
 	}
 	if (result != StatusCode::SC_SUCCESS)
@@ -381,7 +622,11 @@ StatusCode Session::ProcessRecv(int32 numOfBytes)
 		return result;
 	}
 	_recvBuffer.OnInit();
-	return IsConnected() && _isDisconnecting.load() == false ? RegisterRecv() : StatusCode::SC_SUCCESS;
+	{
+		WRITE_LOCK;
+		_restartRecv = IsConnected();
+}
+	return StatusCode::SC_SUCCESS;
 }
 
 StatusCode Session::ProcessSend(int32 numOfBytes)
@@ -391,8 +636,8 @@ StatusCode Session::ProcessSend(int32 numOfBytes)
 	{
 		remainingSize += buffer->GetDataSize();
 	}
-	if (numOfBytes <= 0 || remainingSize < static_cast<uint64>(_sendEvent.sendOffset)
-		|| static_cast<uint64>(numOfBytes) > remainingSize - _sendEvent.sendOffset)
+	if (numOfBytes <= 0 || remainingSize < static_cast<uint64>(_sendEvent.sendOffset) ||
+		static_cast<uint64>(numOfBytes) > remainingSize - _sendEvent.sendOffset)
 	{
 		HandleError();
 		WRITE_LOCK;
@@ -418,8 +663,12 @@ StatusCode Session::ProcessSend(int32 numOfBytes)
 		_sendEvent.sendOffset = 0;
 	}
 	_sendEvent.sendBuffers.erase(_sendEvent.sendBuffers.begin(), _sendEvent.sendBuffers.begin() + completedCount);
+	if (BeginCallback())
+	{
 	OnSend(numOfBytes);
-	return RegisterSend();
+		EndCallback();
+}
+	return StatusCode::SC_SUCCESS;
 }
 
 StatusCode Session::Send(SendBufferRef sendBuffer)
@@ -431,7 +680,7 @@ StatusCode Session::Send(SendBufferRef sendBuffer)
 	bool registerSend = false;
 	{
 		WRITE_LOCK;
-		if (IsConnected() == false || _isDisconnecting.load())
+		if (IsConnected() == false)
 		{
 			return StatusCode::SC_NET_NOT_CONNECTED;
 		}
@@ -446,31 +695,14 @@ int32 Session::OnRecv(BYTE*, int32 length)
 	return length;
 }
 
-void Session::OnSend(int32)
-{
-}
+void Session::OnSend(int32) {}
 
 void Session::HandleError()
 {
-	SessionRef keepAlive = static_pointer_cast<Session>(shared_from_this());
+	const StatusCode result = BeginClose(true);
+	if (result != StatusCode::SC_SUCCESS && result != StatusCode::SC_NET_DISCONNECT_IN_PROGRESS)
 	{
-		WRITE_LOCK;
-		Queue<SendBufferRef> empty;
-		_sendQueue.swap(empty);
-	}
-	const StatusCode result = Disconnect();
-	if (result == StatusCode::SC_SUCCESS || result == StatusCode::SC_NET_NOT_CONNECTED
-		|| result == StatusCode::SC_NET_DISCONNECT_IN_PROGRESS)
-	{
-		return;
-	}
-
-	// DisconnectEx 즉시 실패는 완료 통지가 없으므로 소켓을 닫고 서비스 등록도 제거한다.
-	const StatusCode closeResult = CloseSocket();
-	const StatusCode removeResult = ProcessDisconnect();
-	if (closeResult != StatusCode::SC_SUCCESS || removeResult != StatusCode::SC_SUCCESS)
-	{
-		LOG_ERROR("송수신 실패 후 정리 실패: 소켓=%s, 세션=%s", GetStatusMessage(closeResult), GetStatusMessage(removeResult));
+		LOG_ERROR("세션 종료 요청 실패: %s", GetStatusMessage(result));
 	}
 }
 
